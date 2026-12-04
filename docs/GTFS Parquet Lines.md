@@ -8,6 +8,7 @@
         - repetition of trip-specific attributes, but compressed by parquet as continuous values 
 - **no need for calendar / calendar_dates**
     - timetable fully materialized (no missing departure / arrival), extended but limited to a week
+    - days without service in the week have no departures; the week must be fully inside the feed validity period (see concepts)
 - **no trip concept**  : no trip_id, add some attrbutes to lines and merge with routes
 - **no shape concept** : geometries are included in lines, for each arc
 

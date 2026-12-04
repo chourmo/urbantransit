@@ -3,6 +3,9 @@
 - Grouping into three files instead of 9 main and 25 secondary files
 - Weekly data as it is the recommended minimum valid period for data
     - no more need for calendar, calendar_dates and trips
+    - the converted week (ISO year and week) must lie entirely inside the feed validity period, taken from calendar.txt start and end dates, calendar_dates.txt dates and feed_info.txt feed_start_date and feed_end_date
+    - days without service inside the period are accepted (e.g. a network without Sunday service): they simply have no departures
+    - a week cut by the start or end of the period is refused, as its timetable would be partial; `allow_partial_week=True` (`--allow-partial-week` on the command line) converts it anyway, with a warning
 - Almost same semantics as GTFS,
     - except for a major reorganization of stop_times
 - No optional columns or data, as empty data is well supported ; enforce default values
