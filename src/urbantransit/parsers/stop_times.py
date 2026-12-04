@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -181,30 +182,26 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
     def _validate_time_order(self) -> None:
         """Times must never decrease along a trip: each arrival at or after
         the previous departure, each departure at or after its arrival."""
-        df = self.data[["trip_id", "stop_sequence"]].copy()
-        df["arrival"] = self._seconds(self.data["arrival_time"])
-        df["departure"] = self._seconds(self.data["departure_time"])
-        df = df.sort_values(["trip_id", "stop_sequence"], kind="stable")
+        data = self.data
+        # sort on integer trip codes (stable: equal stop_sequence keep the
+        # file order), much faster than sorting trip_id strings
+        trip_codes, trip_ids = pd.factorize(data["trip_id"])
+        order = np.lexsort((data["stop_sequence"].to_numpy(), trip_codes))
 
-        # one row per known time, in trip order: arrival then departure
-        times = (
-            df.melt(
-                id_vars=["trip_id", "stop_sequence"],
-                value_vars=["arrival", "departure"],
-                var_name="kind",
-                value_name="time",
-                ignore_index=False,
-            )
-            .dropna(subset=["time"])
-            .reset_index()
-            .sort_values(["trip_id", "stop_sequence", "kind"], kind="stable")
-        )
-        same_trip = times["trip_id"] == times["trip_id"].shift(1)
-        backwards = same_trip & (times["time"] < times["time"].shift(1))
-        backwards = backwards.fillna(False).astype(bool)
+        def seconds(field: str) -> np.ndarray:
+            values = self._seconds(data[field]).to_numpy(dtype="float64", na_value=np.nan)
+            return values[order]
+
+        # known times in trip order, arrival then departure of each stop
+        times = np.column_stack((seconds("arrival_time"), seconds("departure_time"))).ravel()
+        trips = np.repeat(trip_codes[order], 2)
+        known = ~np.isnan(times)
+        times, trips = times[known], trips[known]
+
+        backwards = (trips[1:] == trips[:-1]) & (times[1:] < times[:-1])
         if backwards.any():
-            trips = times.loc[backwards, "trip_id"].drop_duplicates()
-            examples = ", ".join(str(t) for t in trips.head(5))
+            trips = sorted(str(t) for t in trip_ids[np.unique(trips[1:][backwards])])
+            examples = ", ".join(trips[:5])
             message = (
                 f"times go backwards in {len(trips)} trips of stop_times.txt "
                 f"(e.g. {examples})"
