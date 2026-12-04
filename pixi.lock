@@ -229,7 +229,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.7.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/branca-0.8.2-pyhd8ed1ab_0.conda
@@ -423,7 +423,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-ng-2.3.3-h31dac16_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.zstd-1.7.0-py314h680f03e_1.conda
@@ -616,7 +616,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-ng-2.3.3-h0261ad2_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.5.7-h534d264_7.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
   dev:
     channels:
@@ -867,7 +867,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
@@ -1097,7 +1097,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-ng-2.3.3-h31dac16_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
@@ -1326,7 +1326,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-ng-2.3.3-h0261ad2_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.5.7-h534d264_7.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.4-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
       - pypi: ./
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
@@ -11003,9 +11003,9 @@ packages:
   run_exports: {}
   size: 12982
   timestamp: 1788714673434
-- conda: https://prefix.dev/urbandev/noarch/listandstruct-0.5.0-pyh4616a5c_0.conda
-  sha256: 3d7f36630bbc361657a7db740c87f70d81c46362c656143dbe4d23cc23feb358
-  md5: c24d9a32df113beae57975ba41eb120f
+- conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.0-pyh4616a5c_0.conda
+  sha256: e5aa4205fb12fccefaedb8da9c84aa283812b8d5a29bac075d954b9c0a34cde2
+  md5: f1167c0ecd1408065e22a78fb68e1dce
   depends:
   - python >=3.11
   - python *
@@ -11014,8 +11014,8 @@ packages:
   - numpy
   license: MIT
   run_exports: {}
-  size: 12973
-  timestamp: 1795960375486
+  size: 13222
+  timestamp: 1796398157867
 - pypi: ./
   name: urbantransit
   requires_dist:
