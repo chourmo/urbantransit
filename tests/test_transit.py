@@ -1,6 +1,8 @@
 """Tests of Transit, Transfers and TransitGraph on the hand-made feed."""
 
 import numpy as np
+import pandas as pd
+import pyarrow as pa
 import pytest
 from conftest import WEEK, YEAR
 
@@ -234,3 +236,32 @@ def test_shortest_distance_far_from_network(transit_dir):
     )
     assert len(results) == 0
     assert {"transfers", "stop_gid", "time"} <= set(results.columns)
+
+
+def test_drop_by_time_matches_a_brute_force_check():
+    rng = np.random.default_rng(0)
+    n_arcs, n_pairs, max_wait = 40, 400, 300
+
+    def random_lists():
+        # unsorted lists of various lengths, some empty
+        return pd.Series(
+            [list(rng.integers(0, 20_000, rng.integers(0, 12))) for _ in range(n_arcs)],
+            dtype=pd.ArrowDtype(pa.list_(pa.uint32())),
+        )
+
+    arrivals, departures = random_lists(), random_lists()
+    pairs = pd.DataFrame(
+        {
+            "_row": rng.integers(0, n_arcs, n_pairs),
+            "to__row": rng.integers(0, n_arcs, n_pairs),
+        }
+    )
+    expected = [
+        any(0 <= d - a <= max_wait for a in arrivals[s] for d in departures[t])
+        for s, t in zip(pairs["_row"], pairs["to__row"], strict=True)
+    ]
+    for chunk_size in (7, 4_000_000):
+        kept = Transfers._drop_by_time(
+            pairs, arrivals, departures, max_wait, chunk_size=chunk_size
+        )
+        assert list(pairs.index.isin(kept.index)) == expected

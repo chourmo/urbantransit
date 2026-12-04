@@ -21,6 +21,78 @@ METADATA_KEY = b"urbantransit_transfers"
 FORMAT_VERSION = 2
 
 
+def _flat_lists(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """Values (int64) and offsets of a list Series: the values of row i are
+    values[offsets[i]:offsets[i + 1]]. Null lists have no values."""
+    arr = pa.array(series, from_pandas=True)
+    if isinstance(arr, pa.ChunkedArray):
+        arr = arr.combine_chunks()
+    lengths = pc.fill_null(pc.list_value_length(arr), 0)
+    lengths = lengths.to_numpy(zero_copy_only=False).astype("int64")
+    offsets = np.concatenate([[0], np.cumsum(lengths)]).astype("int64")
+    values = arr.flatten().to_numpy(zero_copy_only=False).astype("int64")
+    return values, offsets
+
+
+def _row_keys(values: np.ndarray, offsets: np.ndarray, low: int, step: int):
+    """Search keys of flat lists: each value shifted by its row times step,
+    a step larger than any value - low, then sorted. Rows stay in their own
+    range of keys, so offsets still apply, and each list is sorted."""
+    rows = np.repeat(np.arange(len(offsets) - 1, dtype="int64"), np.diff(offsets))
+    return np.sort(values - low + rows * step)
+
+
+def _any_within(
+    values: np.ndarray,
+    offsets: np.ndarray,
+    rows: np.ndarray,
+    keys: np.ndarray,
+    key_offsets: np.ndarray,
+    key_rows: np.ndarray,
+    low: int,
+    step: int,
+    max_wait: int,
+    forward: bool,
+    chunk_size: int,
+) -> np.ndarray:
+    """For each pair i, True if a value v of list rows[i] has a value w of the
+    key list key_rows[i] with 0 <= w - v <= max_wait (forward) or
+    0 <= v - w <= max_wait (backward).
+
+    All values are searched in the keys (see _row_keys) at once, by chunks of
+    pairs holding about chunk_size values, to bound memory. Pairs are ordered
+    by key row, so that the searches move forward in memory."""
+
+    order = np.argsort(key_rows, kind="stable")
+    rows, key_rows = rows[order], key_rows[order]
+    lengths = offsets[rows + 1] - offsets[rows]
+    found_any = np.zeros(len(rows), dtype=bool)
+
+    bounds = np.searchsorted(
+        np.cumsum(lengths), np.arange(chunk_size, lengths.sum(), chunk_size)
+    )
+    for start, end in zip(np.r_[0, bounds], np.r_[bounds, len(rows)], strict=True):
+        n = lengths[start:end]
+        pair = np.repeat(np.arange(start, end, dtype="int64"), n)
+        within = np.arange(n.sum(), dtype="int64") - np.repeat(np.cumsum(n) - n, n)
+        key_row = key_rows[pair]
+        query = values[offsets[rows[pair]] + within] - low + key_row * step
+
+        if forward:  # first key at or after the value
+            found = np.searchsorted(keys, query, side="left")
+            valid = found < key_offsets[key_row + 1]
+            wait = keys[np.minimum(found, len(keys) - 1)] - query
+        else:  # last key at or before the value
+            found = np.searchsorted(keys, query, side="right") - 1
+            valid = found >= key_offsets[key_row]
+            wait = query - keys[np.maximum(found, 0)]
+        found_any[pair[valid & (wait <= max_wait)]] = True
+
+    result = np.zeros(len(rows), dtype=bool)
+    result[order] = found_any
+    return result
+
+
 class Transfers:
     """Class to store transfer dataframe and metadata used to create it"""
 
@@ -75,16 +147,23 @@ class Transfers:
         # add distance column
         df["max_dist"] = cls.map_distance(df, dists)
 
+        # timetable lists stay out of the pairs: copying them for each pair is
+        # the slowest part. Pairs keep the row of their source and target arcs
+        # instead, to look up the lists in _drop_by_time.
+        arrivals, departures = df["_arrival"], df["departure"]
+        df = df.drop(columns=["_arrival", "departure", "travel"])
+        df["_row"] = np.arange(len(df), dtype="int64")
+
         # transfer sources are the arrival stops of arcs, numbered as graph
         # nodes: the next arc's from stop, LAST_STOP for the last stop
-        sources = df.drop(columns=["_min_dep", "_max_dep", "departure", "travel"])
+        sources = df.drop(columns=["_min_dep", "_max_dep"])
         sources["stop_sequence"] = to_stop_sequence(df)
         sources["geometry"] = last_point(sources.geometry)
         sources = sources.set_geometry("geometry", crs=line_crs).to_crs(crs)
 
         # transfer targets are the from stops of arcs (no departure from the
         # last stop of a line)
-        targets = df.drop(columns=["_arrival", "_min_arr", "_max_arr", "travel"])
+        targets = df.drop(columns=["_min_arr", "_max_arr"])
         targets["geometry"] = first_point(targets.geometry)
         targets = targets.set_geometry("geometry", crs=line_crs).to_crs(crs)
         targets = targets.rename(columns={"max_dist": "to_max_dist"})
@@ -116,7 +195,7 @@ class Transfers:
         if df.empty:
             return _empty()
 
-        df = cls._drop_by_time(df, max_transfer)
+        df = cls._drop_by_time(df, arrivals, departures, max_transfer)
         transitlog.info(f"{(_l - len(df)) / _l:.1%} as out of time range")
         if df.empty:
             return _empty()
@@ -148,22 +227,46 @@ class Transfers:
         return df
 
     @staticmethod
-    def _drop_by_time(pairs: pd.DataFrame, max_transfer: int) -> pd.DataFrame:
-        """Drop transfers pairs if source and target timetables do not match,
-        within min_transfer and max_transfer times"""
+    def _drop_by_time(
+        pairs: pd.DataFrame,
+        arrivals: pd.Series,
+        departures: pd.Series,
+        max_transfer: int,
+        chunk_size: int = 4_000_000,
+    ) -> pd.DataFrame:
+        """Drop transfer pairs if no departure of the target follows an arrival
+        of the source (arrival + min_transfer) by at most max_transfer.
 
-        df = pairs.copy()
+        Pairs give their source and target arcs as rows (_row, to__row) of
+        arrivals and departures. For each pair, the values of the shorter of
+        its two lists are searched in the other one (see _any_within)."""
 
-        # remove pairs where the smallest transfer waits is too high
-        df["_tr_time"] = df["_arrival"].listarray.match(df["to_departure"])
+        arr_vals, arr_off = _flat_lists(arrivals)
+        dep_vals, dep_off = _flat_lists(departures)
+        if len(pairs) == 0 or len(arr_vals) == 0 or len(dep_vals) == 0:
+            return pairs.iloc[0:0]
 
-        diff = df["_tr_time"].listarray.subtract(df["_arrival"])
-        diff = diff.listarray.aggregate("min")
+        low = min(arr_vals.min(), dep_vals.min())
+        step = max(arr_vals.max(), dep_vals.max()) - low + 1
+        arr_keys = _row_keys(arr_vals, arr_off, low, step)
+        dep_keys = _row_keys(dep_vals, dep_off, low, step)
 
-        df = df.loc[diff <= max_transfer].copy()
-        del df["_tr_time"]
+        src = pairs["_row"].to_numpy(dtype="int64")
+        dst = pairs["to__row"].to_numpy(dtype="int64")
+        forward = (arr_off[src + 1] - arr_off[src]) <= (dep_off[dst + 1] - dep_off[dst])
 
-        return df
+        keep = np.zeros(len(pairs), dtype=bool)
+        # fewer arrivals: first departure at or after each arrival
+        keep[forward] = _any_within(
+            arr_vals, arr_off, src[forward], dep_keys, dep_off, dst[forward],
+            low, step, max_transfer, True, chunk_size,
+        )  # fmt: skip
+        # fewer departures: last arrival at or before each departure
+        keep[~forward] = _any_within(
+            dep_vals, dep_off, dst[~forward], arr_keys, arr_off, src[~forward],
+            low, step, max_transfer, False, chunk_size,
+        )  # fmt: skip
+        return pairs.loc[keep]
 
     @staticmethod
     def _drop_time_range(pairs: pd.DataFrame) -> pd.DataFrame:
