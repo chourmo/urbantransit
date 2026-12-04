@@ -161,3 +161,18 @@ def test_times_going_backwards_can_warn(tmp_path, caplog):
 
     with pytest.raises(ValueError, match="time_order"):
         GTFSParser(path).validate(time_order="ignore")
+
+
+def test_time_order_with_unsorted_rows(tmp_path):
+    # rows in reverse order: the check must sort them by trip and sequence
+    header, *rows = FILES["stop_times.txt"].strip().split("\n")
+    reversed_times = "\n".join([header, *rows[::-1]]) + "\n"
+    path = write_feed(tmp_path / "ok", **{"stop_times.txt": reversed_times})
+    assert GTFSParser(path).validate()
+
+    backwards = reversed_times.replace(
+        "TA2,08:06:00,08:06:00,S3,3", "TA2,08:03:00,08:06:00,S3,3"
+    )
+    path = write_feed(tmp_path / "ko", **{"stop_times.txt": backwards})
+    with pytest.raises(ValueError, match="times go backwards in 1 trips.*TA2"):
+        GTFSParser(path).validate()

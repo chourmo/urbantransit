@@ -186,7 +186,15 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         # sort on integer trip codes (stable: equal stop_sequence keep the
         # file order), much faster than sorting trip_id strings
         trip_codes, trip_ids = pd.factorize(data["trip_id"])
-        order = np.lexsort((data["stop_sequence"].to_numpy(), trip_codes))
+        # signed: differences of unsigned values would wrap around
+        sequence = data["stop_sequence"].to_numpy().astype(np.int64)
+        # most files are already grouped by trip and sorted by stop_sequence
+        # (trip codes are numbered by first appearance): skip the sort then
+        next_trip = np.diff(trip_codes)
+        if np.all((next_trip == 1) | ((next_trip == 0) & (np.diff(sequence) > 0))):
+            order = np.arange(len(data))
+        else:
+            order = np.lexsort((sequence, trip_codes))
 
         def seconds(field: str) -> np.ndarray:
             values = self._seconds(data[field]).to_numpy(dtype="float64", na_value=np.nan)
