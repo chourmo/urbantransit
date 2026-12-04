@@ -230,3 +230,36 @@ def test_unsorted_stop_times(tmp_path, feed):
         )
         unsorted = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
         assert summary(unsorted.lines) == summary(feed.lines), name
+
+
+def test_line_splitting_does_not_depend_on_trip_order(tmp_path):
+    """Two trips leave S1 at the same time, TC2 is slower: processed fast
+    first, both fit in one line; the order of trips in the file must not
+    change that."""
+    from conftest import FILES, write_feed
+
+    routes = FILES["routes.txt"] + "RC,,C,Line C,3,3\n"
+    trips = FILES["trips.txt"] + "RC,WK,TC1,1,0\nRC,WK,TC2,1,0\n"
+    fast = [
+        "TC1,09:00:00,09:00:00,S1,1",
+        "TC1,09:05:00,09:05:00,S2,2",
+        "TC1,09:10:00,09:10:00,S3,3",
+    ]
+    slow = [
+        "TC2,09:00:00,09:00:00,S1,1",
+        "TC2,09:06:00,09:06:00,S2,2",
+        "TC2,09:12:00,09:12:00,S3,3",
+    ]
+
+    def route_c_lines(order):
+        stop_times = FILES["stop_times.txt"] + "\n".join(order) + "\n"
+        path = write_feed(
+            tmp_path / str(len(list(tmp_path.iterdir()))),
+            **{"routes.txt": routes, "trips.txt": trips, "stop_times.txt": stop_times},
+        )
+        feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+        lines = feed.lines.loc[feed.lines["name"] == "C"]
+        return lines["line_gid"].nunique()
+
+    assert route_c_lines(fast + slow) == 1
+    assert route_c_lines(slow + fast) == 1

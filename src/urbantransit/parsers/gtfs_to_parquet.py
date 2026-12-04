@@ -808,7 +808,7 @@ class GTFStoParquet:
         lines["line_gid"] = lines["line_gid"].astype("uint64[pyarrow]")
 
         while True:
-            lines = lines.sort_values(["line_gid", "_first_dep"], ascending=True)
+            lines = GTFStoParquet._sort_by_content(lines.drop(columns="_order", errors="ignore"))
 
             prev_arrival = lines.groupby("line_gid", sort=False)["arrival"].shift(1)
             prev_arrival = prev_arrival.where(prev_arrival.notna(), lines["arrival"])
@@ -852,6 +852,45 @@ class GTFStoParquet:
         return values.reshape(n, len(values) // n).astype("int64")
 
     @staticmethod
+    def _content_order(lines: pd.DataFrame) -> np.ndarray:
+        """Rank of each trip within its line_gid group, from its content only.
+
+        Trips are ordered by their departure times (first stop first), then
+        arrival times, then service days (``_days`` hash column, if present),
+        so that splitting does not depend on the order of trips in the file.
+        Trips of a line_gid group share a stop pattern: their lists have the
+        same length.
+        """
+
+        order = np.zeros(len(lines), dtype=np.int64)
+        days = (
+            lines["_days"].to_numpy(dtype="uint64")
+            if "_days" in lines.columns
+            else np.zeros(len(lines), dtype="uint64")
+        )
+        groups = lines.groupby("line_gid", sort=False).indices
+        for positions in groups.values():
+            departures = GTFStoParquet._list_series_to_matrix(
+                lines["departure"].iloc[positions]
+            )
+            arrivals = GTFStoParquet._list_series_to_matrix(
+                lines["arrival"].iloc[positions]
+            )
+            # np.lexsort sorts by the last key first
+            keys = [days[positions]]
+            keys += [arrivals[:, j] for j in reversed(range(arrivals.shape[1]))]
+            keys += [departures[:, j] for j in reversed(range(departures.shape[1]))]
+            order[positions] = np.argsort(np.lexsort(keys), kind="stable")
+        return order
+
+    @staticmethod
+    def _sort_by_content(lines: pd.DataFrame) -> pd.DataFrame:
+        """Sort trips by line_gid, then by content (see _content_order)."""
+        if "_order" not in lines.columns:
+            lines = lines.assign(_order=GTFStoParquet._content_order(lines))
+        return lines.sort_values(["line_gid", "_order"], kind="stable")
+
+    @staticmethod
     def _split_conflicting_lines_min_groups(lines: pd.DataFrame) -> pd.DataFrame:
         """Single-pass alternative that minimizes the number of line_gid groups.
 
@@ -887,7 +926,7 @@ class GTFStoParquet:
 
         lines = lines.copy()
         lines["line_gid"] = lines["line_gid"].astype("uint64[pyarrow]")
-        lines = lines.sort_values(["line_gid", "_first_dep"], ascending=True)
+        lines = GTFStoParquet._sort_by_content(lines)
         lines = lines.reset_index(drop=True)
 
         sub_line = np.empty(len(lines), dtype=np.int64)
@@ -1001,6 +1040,8 @@ class GTFStoParquet:
 
             cols = [*cols, split_by]
 
+        if "time" in sequence.columns:  # service days of each trip
+            cols = [*cols, "time"]
         df = sequence[cols].copy()
 
         # Build the ordered stop-pattern ListArray and hash it: a unique value per
@@ -1029,6 +1070,9 @@ class GTFStoParquet:
         lines["arrival"] = arrival
         lines["departure"] = departure
         lines["_first_dep"] = lines["departure"].listarray.get(0)
+        if "time" in df.columns:
+            days = df.drop_duplicates("seq_id", ignore_index=True)["time"]
+            lines["_days"] = ls.hash_list_array(days).to_numpy()
 
         try:
             splitter = {
