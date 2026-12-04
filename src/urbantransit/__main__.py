@@ -2,10 +2,16 @@
 
 import argparse
 from collections.abc import Sequence
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .gtfs_utils import clean_gtfs_folder, parse_gtfs_folder
 from .parsers.parser import GTFSParser
+
+try:
+    __version__ = version("urbantransit")
+except PackageNotFoundError:  # running from a source tree without install
+    __version__ = "unknown"
 
 
 def _path(value: str) -> Path:
@@ -20,7 +26,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="urbantransit",
         description="Validate, clean and convert GTFS feeds to Parquet.",
     )
-    parser.add_argument("--version", action="version", version="urbantransit 0.1.2")
+    parser.add_argument("--version", action="version", version=f"urbantransit {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     validate = commands.add_parser("validate", help="validate a GTFS feed or folder")
