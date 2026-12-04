@@ -2,7 +2,7 @@
 name = "urbantransit"
 description = "Transform and analyse gtfs in a parquet format"
 license = "MIT"
-version = "0.5.12"
+version = "0.5.13"
 readme = "README.md"
 authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
@@ -29,7 +29,7 @@ geometryhelpers = ">=0.4.3,<0.5"
 
 [tool.pixi.package] 
 name = "urbantransit"
-version = "0.5.12"
+version = "0.5.13"
 
 [tool.pixi.package.build] 
 backend = { name = "pixi-build-python", version = "0.*" }
@@ -60,6 +60,16 @@ notebook = { cmd = "marimo edit notebooks/get_line_id.py", cwd = "." }
 
 [tool.pixi.feature.dev.dependencies]
 marimo = "*"
+pytest = ">=9.2.0,<10"
+
+[tool.pixi.feature.dev.tasks]
+test = "pytest"
+test-network = "pytest -m network"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: calls the real transport.data.gouv.fr and geo.api.gouv.fr APIs"]
 
 [tool.pixi.environments]
 default = { solve-group = "default" }
