@@ -190,58 +190,6 @@ class GTFStoParquet:
         transitlog.warning(message + ", the timetable may be partial")
 
     @staticmethod
-    def _init_path(path, year, week):
-        if not path.is_dir():
-            path.mkdir()
-
-        name = "year=" + str(year)
-        new_path = path / name
-        if not new_path.is_dir():
-            new_path.mkdir()
-
-        name = "week=" + str(week)
-        new_path = new_path / name
-        if not new_path.is_dir():
-            new_path.mkdir()
-
-        return new_path
-
-    def init_parquet_paths(self, path: str | Path) -> tuple[Path, Path, Path]:
-        """init subpath in path, return paths for Agency, Stops and Lines"""
-
-        path = Path(path)
-        line_path = path / "Lines"
-        line_path = self._init_path(line_path, self.year, self.week)
-
-        agency_path = path / "Agencies"
-        agency_path = self._init_path(agency_path, self.year, self.week)
-
-        stop_path = path / "Stops"
-        stop_path = self._init_path(stop_path, self.year, self.week)
-
-        return agency_path, stop_path, line_path
-
-    @staticmethod
-    def new_file_path(path: Path, separator="_", name="data") -> Path:
-        """create a new filepath in a directory"""
-
-        # find all file integers
-        names = [f.stem.split(separator) for f in path.glob("*.parquet")]
-        names = [
-            int(x[1])
-            for x in names
-            if (len(x) == 2 and x[1].isdigit() and x[0] == name)
-        ]
-
-        if len(names) > 0:
-            index = max(names) + 1
-        else:
-            index = 0
-        filename = name + separator + str(index) + ".parquet"
-        new_path = path / filename
-        return new_path
-
-    @staticmethod
     def pack_routes(routes: pd.DataFrame) -> pd.DataFrame:
         """Pack routes in ListArray of ls.."""
 
@@ -257,13 +205,6 @@ class GTFStoParquet:
         )
 
         return packed.to_frame("routes")
-
-    @staticmethod
-    def _clear_parquet_files(path: Path) -> None:
-        """Delete existing parquet files at path."""
-
-        for f in path.glob("*.parquet"):
-            f.unlink()
 
     def _add_partition_columns(self, data: pd.DataFrame) -> pd.DataFrame:
         """Add year and week columns and Parquet metadata to a table."""
@@ -827,62 +768,6 @@ class GTFStoParquet:
         return pd.Series(result, df.index, dtype="int32[pyarrow]")
 
     @staticmethod
-    def _split_conflicting_lines(lines: pd.DataFrame) -> pd.DataFrame:
-        """Split line_gid groups with overlapping schedules into separate ids.
-
-        ``lines`` must have one row per seq_id with ``line_gid``, ``arrival``,
-        ``departure`` and ``_first_dep`` columns. Trips sharing a ``line_gid``
-        are sorted by their first departure; whenever a trip's departure
-        occurs before the previous trip's arrival at any shared stop, the
-        conflicting trips are re-hashed to a new ``line_gid``. This repeats
-        until no line_gid group has an internal conflict left.
-
-        Shared by get_line_id and get_line_id_old (and any other line_gid
-        signature scheme), since the conflict-resolution logic is identical
-        regardless of how the initial line_gid was derived.
-        """
-
-        lines = lines.copy()
-        # a hash-based line_gid can exceed int64 range, so ids are kept as
-        # uint64[pyarrow] throughout (also lets get_line_id_old share the
-        # same re-hashing scheme instead of an unsafe max()+1 increment)
-        lines["line_gid"] = lines["line_gid"].astype("uint64[pyarrow]")
-
-        while True:
-            lines = GTFStoParquet._sort_by_content(
-                lines.drop(columns="_order", errors="ignore")
-            )
-
-            prev_arrival = lines.groupby("line_gid", sort=False)["arrival"].shift(1)
-            prev_arrival = prev_arrival.where(prev_arrival.notna(), lines["arrival"])
-
-            min_diff = (
-                lines["departure"]
-                .listarray.subtract(prev_arrival)
-                .listarray.aggregate("min")
-            )
-            conflict = min_diff < 0
-
-            if not conflict.any():
-                break
-
-            bad_line_gids = lines.loc[conflict, "line_gid"].drop_duplicates().to_list()
-            # re-hash conflicting line_gid with a salt to derive new unique ids,
-            # avoiding uint64 overflow from incrementing near-max hash values
-            remap_df = pd.DataFrame(
-                {"line_gid": bad_line_gids, "_salt": range(len(bad_line_gids))}
-            )
-            new_gids = pd.util.hash_pandas_object(remap_df, index=False).astype(
-                "uint64[pyarrow]"
-            )
-            remap = dict(zip(bad_line_gids, new_gids, strict=True))
-            lines.loc[conflict, "line_gid"] = map_ids(
-                lines.loc[conflict, "line_gid"], remap
-            )
-
-        return lines
-
-    @staticmethod
     def _list_rows(series: pd.Series):
         """Read rows of an int ListArray series as 2D numpy arrays.
 
@@ -950,19 +835,20 @@ class GTFStoParquet:
 
     @staticmethod
     def _split_conflicting_lines_min_groups(lines: pd.DataFrame) -> pd.DataFrame:
-        """Single-pass alternative that minimizes the number of line_gid groups.
+        """Split line_gid groups with overlapping schedules, in as few groups
+        as possible.
 
         This is the "minimum number of resources/vehicles" interval
         partitioning problem, but using the *exact* per-stop compatibility
         test (a candidate trip can extend a sub-line only if its departure
         is at or after that sub-line's last-assigned-trip arrival at every
-        shared stop - the same elementwise check as _split_conflicting_lines),
-        not a coarser whole-trip first-departure/last-arrival reduction
+        shared stop), not a coarser whole-trip first-departure/last-arrival reduction
         (which is stricter than necessary and can over-split schedules with
         varying dwell/travel times between stops).
 
-        Within each original line_gid group, trips are processed in order of
-        first departure. For each trip, every currently open sub-line is
+        Within each original line_gid group, trips are processed in content
+        order (see _content_order), which does not depend on the order of trips
+        in the file. For each trip, every currently open sub-line is
         checked in one vectorized numpy comparison against the trip's
         departure array; among the compatible ones, the trip joins the
         sub-line whose last arrival is the "tightest fit" (largest maximum
@@ -972,10 +858,6 @@ class GTFStoParquet:
         departure at every stop, since dwell/travel times are >= 0), it is
         only ever necessary to compare a candidate trip against the *last*
         trip assigned to a sub-line, not the whole history.
-
-        This produces the same or fewer sub-lines than
-        _split_conflicting_lines, without the repeated re-hashing rounds
-        that method needs to converge.
 
         Important for shortest-path search: fewer line_gid groups means
         fewer distinct lines/edges to traverse, without sacrificing
@@ -1048,27 +930,21 @@ class GTFStoParquet:
         return lines
 
     @staticmethod
-    def _finalize_line_gid(
-        lines: pd.DataFrame,
-        splitter=None,
-    ) -> pd.Series:
+    def _finalize_line_gid(lines: pd.DataFrame) -> pd.Series:
         """Resolve overlapping schedules and
         return the final seq_id -> line_gid mapping.
 
         ``lines`` must have one row per seq_id with seq_id, line_gid,
-        arrival, departure and _first_dep columns. ``splitter`` defaults to
-        the iterative _split_conflicting_lines implementation.
+        arrival, departure and _first_dep columns.
         """
 
-        splitter = splitter or GTFStoParquet._split_conflicting_lines
-        lines = splitter(lines)
+        lines = GTFStoParquet._split_conflicting_lines_min_groups(lines)
         return lines.set_index("seq_id")["line_gid"]
 
     @staticmethod
     def line_id(
         sequence: pd.DataFrame,
         split_by: bool | str = False,
-        conflict_strategy: str = "min_groups",
     ) -> pd.Series:
         """Map each seq_id to a line_gid.
         A line_gid groups trips with the same stop pattern and non-overlapping times.
@@ -1082,15 +958,9 @@ class GTFStoParquet:
             if True, trips sharing an identical stop pattern but with a different
             route_gid are assigned different line_gid values.
             if a string, it specifies the column name to split by.
-        conflict_strategy : {"min_groups", "iterative"}, default "min_groups"
-            how to resolve overlapping schedules within a shared stop pattern:
 
-            - "min_groups": single-pass greedy interval partitioning, uses the
-              minimum possible number of line_gid groups (recommended, e.g. for
-              shortest-path search where fewer lines/edges is preferable).
-            - "iterative": repeatedly re-sorts/re-hashes conflicting groups
-              until none overlap; also produces a minimal grouping but with a
-              while loop and more overhead.
+        Trips of a stop pattern whose schedules overlap are split into several
+        line_gid, as few as possible (see _split_conflicting_lines_min_groups).
         """
 
         cols = ["seq_id", "stop_gid", "stop_sequence", "departure", "arrival"]
@@ -1133,51 +1003,6 @@ class GTFStoParquet:
         if "time" in df.columns:
             days = df.drop_duplicates("seq_id", ignore_index=True)["time"]
             lines["_days"] = ls.hash_list_array(days).to_numpy()
-
-        try:
-            splitter = {
-                "min_groups": GTFStoParquet._split_conflicting_lines_min_groups,
-                "iterative": GTFStoParquet._split_conflicting_lines,
-            }[conflict_strategy]
-        except KeyError:
-            raise ValueError(
-                f"Unknown conflict_strategy {conflict_strategy!r}, expected one of "
-                "'min_groups', 'iterative'"
-            ) from None
-
-        return GTFStoParquet._finalize_line_gid(lines, splitter)
-
-    @staticmethod
-    def get_line_id_old(sequence: pd.DataFrame) -> pd.Series:
-        """Map each seq_id to a line_gid.
-        A line_gid groups trips with the same stop pattern and non-overlapping times.
-
-        Kept for comparison/testing against get_line_id; uses a custom aggregated
-        stop-position signature instead of hash_list_array.
-        """
-
-        cols = ["seq_id", "stop_gid", "stop_sequence", "departure", "arrival"]
-        df = sequence[cols].copy()
-
-        # Build a stable stop-pattern signature (same logic, lighter intermediate state)
-        codes, _ = pd.factorize(df["stop_gid"], sort=False)
-        pos_stop = (
-            (pd.Series(codes, index=df.index) * 100000)
-            .div(1 + df["stop_sequence"])
-            .round(0)
-            .astype("int64[pyarrow]")
-        )
-
-        # Aggregate once by seq_id
-        departure = ls.list_array(df["departure"], df["seq_id"], ignore_index=True)
-        arrival = ls.list_array(df["arrival"], offsets=departure, ignore_index=True)
-        pos = ls.list_array(pos_stop, offsets=departure, ignore_index=True)
-
-        lines = df[["seq_id"]].drop_duplicates(ignore_index=True)
-        lines["line_gid"] = pos.listarray.aggregate("sum")
-        lines["arrival"] = arrival
-        lines["departure"] = departure
-        lines["_first_dep"] = lines["departure"].listarray.get(0)
 
         return GTFStoParquet._finalize_line_gid(lines)
 

@@ -253,22 +253,6 @@ class Transit:
         stats.loc[:, "nb"] = grped.size().astype("int32[pyarrow]")
         return stats
 
-    @staticmethod
-    def flatten_columns(df, separator="_"):
-        """flatten multi index columns with separator"""
-
-        flatten = df.columns.to_flat_index()
-        columns = []
-        for col in flatten:
-            if isinstance(col, str):
-                columns.append(col)
-            elif isinstance(col, tuple):
-                columns.append(separator.join(col))
-            else:
-                raise TypeError("columns must string or tuple")
-        df.columns = columns
-        return df
-
     def stop_statistics(self, cutoff_hour=None):
         """Return stop statistics per day: first and last time, number of trips.
         First time after cutoff hour (i.e. start at 3 AM)"""

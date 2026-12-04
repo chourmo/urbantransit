@@ -305,6 +305,3 @@ class TransitGraph:
         self.edges = None
 
         return results
-
-    def shortest_path(self, source: str, target: str):
-        raise NotImplementedError

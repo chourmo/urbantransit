@@ -69,10 +69,6 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
 
         self.data = df
 
-    def fill_missing_times(self) -> None:
-        """Fill missing departure or arrival times - NOT IMPLEMENTED"""
-        raise NotImplementedError("fill_missing_times method is not implemented")
-
     def drop_single_sequence(self, sequence_id: str = "seq_id") -> None:
         """Drop sequences with only one stop_sequence"""
 
