@@ -364,3 +364,18 @@ def test_merge_renumbers_colliding_stop_ids(feed_dir):
     # the second feed's arcs use the renumbered stops: all 16 stops are used
     used = np.union1d(ids(first.lines["from_stop"]), ids(first.lines["to_stop"]))
     assert len(used) == 16
+
+
+def test_former_static_methods_are_still_available(feed):
+    from urbantransit.parsers.gtfs_to_parquet import geometry, line_ids, timetable
+
+    assert GTFStoParquet.line_id is line_ids.line_id
+    assert GTFStoParquet.to_seconds is timetable.to_seconds
+    assert GTFStoParquet.geoms_from_shapes is geometry.geoms_from_shapes
+    # instance methods that became functions keep their call signature
+    times = pd.Series(["08:00:00", "25:10:05"], dtype="string[pyarrow]")
+    assert feed.to_seconds(times).tolist() == [28800, 90605]
+    lines = pd.DataFrame(
+        {"shape_id": [pd.NA], "shape_dist": [1.0], "stop_gid": [1], "geometry": [None]}
+    )
+    assert feed.stops_on_shapes(lines, None).tolist() == [1.0]
