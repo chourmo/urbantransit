@@ -1,12 +1,10 @@
 from pathlib import Path
 
-import geopandas as gpd
 import listandstruct as ls
 import pandas as pd
 import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
-from geometryhelpers import group_boundingbox
 
 from ..utils.ids import filter_ids
 from ..utils.parquet import add_metadata, read_metadata
@@ -45,7 +43,7 @@ class Agencies:
 
         except Exception as e:
             raise RuntimeError(
-                f"Failed to read Agencies parquet file '{path}': {e}"
+                f"Failed to read Agencies dataset '{file_path}': {e}"
             ) from e
 
     @classmethod
@@ -139,10 +137,3 @@ class Agencies:
         agencies = self.data.loc[self.data.index.isin(routes[Agencies.GID])]
         results = self.add_routes(agencies.reset_index(), routes)
         return Agencies(results.set_index(Agencies.GID), year=self.year, week=self.week)
-
-    def set_boundingboxes(self, points: gpd.GeoSeries):
-        """Set bounding boxes for agencies based on points extracted from lines"""
-
-        # list of unique stop points in lines with agency_id
-        bbox = group_boundingbox(points, groupby=self.gid)
-        self.data = self.data.merge(bbox, how="left")

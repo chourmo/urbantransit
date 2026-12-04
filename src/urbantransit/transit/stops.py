@@ -46,7 +46,7 @@ class Stops:
 
         except Exception as e:
             raise RuntimeError(
-                f"Failed to read Stops parquet file '{path}': {e}"
+                f"Failed to read Stops dataset '{file_path}': {e}"
             ) from e
 
     @classmethod
@@ -67,7 +67,7 @@ class Stops:
 
         except Exception as e:
             raise RuntimeError(
-                f"Failed to read Stops parquet file '{path}': {e}"
+                f"Failed to read Stops parquet file '{file_path}': {e}"
             ) from e
 
     def to_parquet(self, path: str | Path):

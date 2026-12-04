@@ -6,7 +6,21 @@ version = "0.11.0"
 readme = "README.md"
 authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
-dependencies = ["pandas", "geopandas", "pyarrow", "scikit-learn", "numpy", "shapely"]
+# Keep in sync with [tool.pixi.dependencies] and
+# [tool.pixi.package.run-dependencies]. listandstruct (>=0.6.1,<0.7) and
+# geometryhelpers (>=0.4.3,<0.5) are also required, but only published on the
+# https://prefix.dev/urbandev conda channel: listing them here would make the
+# editable PyPI install of this package fail, as they are not on PyPI.
+# Install urbantransit as a conda package (pixi) to get them.
+dependencies = [
+    "pandas>=3.0.5,<4",
+    "geopandas>=1.2.0,<2",
+    "pyarrow>=26.0.0,<27",
+    "scikit-learn>=1.9.0,<2",
+    "numpy",
+    "shapely",
+    "pyproj",
+]
 
 [project.scripts]
 urbantransit = "urbantransit.__main__:main"
@@ -24,6 +38,9 @@ pandas = ">=3.0.5,<4"
 geopandas = ">=1.2.0,<2"
 pyarrow = ">=26.0.0,<27"
 scikit-learn = ">=1.9.0,<2"
+numpy = "*"
+shapely = "*"
+pyproj = "*"
 listandstruct = ">=0.6.1,<0.7"
 geometryhelpers = ">=0.4.3,<0.5"
 
@@ -48,6 +65,7 @@ pyarrow = ">=26.0.0,<27"
 scikit-learn = ">=1.9.0,<2"
 numpy = "*"
 shapely = "*"
+pyproj = "*"
 listandstruct = ">=0.6.1,<0.7"
 geometryhelpers = ">=0.4.3,<0.5"
 

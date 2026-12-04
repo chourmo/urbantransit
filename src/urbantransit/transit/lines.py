@@ -79,7 +79,7 @@ class Lines:
 
         except Exception as e:
             raise RuntimeError(
-                f"Failed to read Agencies parquet file '{path}': {e}"
+                f"Failed to read Lines dataset '{file_path}': {e}"
             ) from e
 
     @classmethod
@@ -100,7 +100,7 @@ class Lines:
 
         except Exception as e:
             raise RuntimeError(
-                f"Failed to read Agencies parquet file '{path}': {e}"
+                f"Failed to read Lines parquet file '{file_path}': {e}"
             ) from e
 
     def to_parquet(self, path: str | Path):
