@@ -28,7 +28,7 @@ def unique_headsigns(stops: pd.DataFrame) -> pd.DataFrame:
     return stops
 
 
-def unique_on_demand(stops=pd.DataFrame) -> pd.DataFrame:
+def unique_on_demand(stops: pd.DataFrame) -> pd.DataFrame:
     """unify drop_off and pickup columns from routes and stoptimes"""
     cols = stops.columns
     if "routes_drop_off" not in cols and "routes_pickup" not in cols:
