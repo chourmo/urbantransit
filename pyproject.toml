@@ -2,11 +2,11 @@
 name = "urbantransit"
 description = "Transform and analyse gtfs in a parquet format"
 license = "MIT"
-version = "0.5.11"
+version = "0.5.12"
 readme = "README.md"
-authors = [{name = "chourmop", email = "vincenttinet@icloud.com"}]
+authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
-dependencies = ["pandas", "geopandas", "pyarrow", "scikit-learn"]
+dependencies = ["pandas", "geopandas", "pyarrow", "scikit-learn", "numpy", "shapely"]
 
 [project.scripts]
 urbantransit = "urbantransit.__main__:main"
@@ -22,20 +22,34 @@ urbantransit = { path = ".", editable = true }
 [tool.pixi.dependencies]
 pandas = ">=3.0.5,<4"
 geopandas = ">=1.2.0,<2"
-pyarrow = ">=25.0.0,<26"
+pyarrow = ">=26.0.0,<27"
 scikit-learn = ">=1.9.0,<2"
-listandstruct = ">=0.4.13,<0.5"
+listandstruct = ">=0.5.0, <0.6"
 geometryhelpers = ">=0.4.3,<0.5"
 
 [tool.pixi.package] 
 name = "urbantransit"
-version = "0.5.11"
+version = "0.5.12"
 
 [tool.pixi.package.build] 
 backend = { name = "pixi-build-python", version = "0.*" }
 
 [tool.pixi.package.host-dependencies] 
 hatchling = "==1.26.3"
+
+# Runtime requirements of the published conda package.
+# pixi-build-python does not read [project].dependencies by default
+# (ignore-pypi-mapping = true), and [tool.pixi.dependencies] only
+# describes the development environment, so they must be listed here.
+[tool.pixi.package.run-dependencies]
+pandas = ">=3.0.5,<4"
+geopandas = ">=1.2.0,<2"
+pyarrow = ">=26.0.0,<27"
+scikit-learn = ">=1.9.0,<2"
+numpy = "*"
+shapely = "*"
+listandstruct = ">=0.5.0,<0.6"
+geometryhelpers = ">=0.4.3,<0.5"
 
 [tool.pixi.tasks]
 run = "python -m urbantransit --help"
