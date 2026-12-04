@@ -43,8 +43,7 @@ def clean_gtfs_folder(path: Path) -> pd.DataFrame:
 
         try:
             parser = GTFSParser(filepath, fix_inner_folder=True)
-            st = parser.calendar_statistics()
-            st = st.to_frame("stats")
+            st = parser.calendar_statistics().reset_index()
             st["file"] = filepath.stem
             stats.append(st)
 
@@ -68,7 +67,7 @@ def clean_gtfs_folder(path: Path) -> pd.DataFrame:
             transitlog.warning(f"Failed to process {filepath}: {exc}")
 
     if not stats:
-        return pd.DataFrame(columns=["year", "week", "stats", "file"])
+        return pd.DataFrame(columns=["year", "week", "days_of_week", "trips", "file"])
 
     return pd.concat(stats, ignore_index=True)
 

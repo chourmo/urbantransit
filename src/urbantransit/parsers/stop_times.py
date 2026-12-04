@@ -101,7 +101,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
             (df.shape_dist_traveled.notna())
             & (same_seq)
             & (df.shape_dist_traveled >= df.shape_dist_traveled.shift(-1))
-        )
+        ).fillna(False).astype(bool)
 
         err = len(df.loc[errors])
         if err == 0:
@@ -119,9 +119,11 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         df = self.data
 
         ref_length = len(df)
-        same_stop = df['stop_id'] == df['stop_id'].shift(-1)
-        same_seq = df['stop_sequence'] < df['stop_sequence'].shift(-1)
-        df = df.loc[~((same_stop) & (same_seq))].copy()
+        # the last row has no next row: comparisons give NA, which must not
+        # drop it
+        same_stop = (df['stop_id'] == df['stop_id'].shift(-1)).fillna(False)
+        same_seq = (df['stop_sequence'] < df['stop_sequence'].shift(-1)).fillna(False)
+        df = df.loc[~(same_stop & same_seq).astype(bool)].copy()
         if len(df) != ref_length:
             transitlog.info(
                 f'{self.base_name} : {ref_length - len(df)} identical consecutive stop_id dropped'
@@ -130,12 +132,22 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         self.data = df
 
     def validate_custom(self) -> None:
-        times = self.data[["arrival_time", "departure_time"]]
-        if times.isna().all(axis=1).any():
-            raise ValueError(
-                "at least one of arrival_time or departure_time is required "
-                "in stop_times.txt"
+        # times are required for the first and last stop of a trip and for
+        # timepoints; intermediate stops may leave both empty (interpolated)
+        df = self.data
+        no_time = df[["arrival_time", "departure_time"]].isna().all(axis=1)
+        if no_time.any():
+            sequence = df["stop_sequence"].groupby(df["trip_id"])
+            first_or_last = (df["stop_sequence"] == sequence.transform("min")) | (
+                df["stop_sequence"] == sequence.transform("max")
             )
+            timepoint = df["timepoint"].fillna(False).astype(bool)
+            if (no_time & (first_or_last | timepoint)).any():
+                raise ValueError(
+                    "arrival_time or departure_time is required for the first "
+                    "and last stop of each trip and for timepoints in "
+                    "stop_times.txt"
+                )
 
         time_pattern = r"^(?:[0-9]+):[0-5][0-9]:[0-5][0-9]$"
         for field in ("arrival_time", "departure_time"):

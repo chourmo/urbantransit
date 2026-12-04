@@ -13,7 +13,9 @@ class GTFSRoutesParser(_ConfiguredGTFSFileParser):
     defaults = ROUTES_DEFAULTS
     boolean_cols = ROUTES_BOOLEAN_COLS
     required_fields = ("route_id", "route_type")
-    enum_fields = {"route_type": range(12)}
+    # basic GTFS route types, and extended route types (100-1799) used by
+    # many European feeds
+    enum_fields = {"route_type": {*range(8), 11, 12, *range(100, 1800)}}
 
     def validate_custom(self) -> None:
         names = self.data[["route_short_name", "route_long_name"]]

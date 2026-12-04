@@ -393,32 +393,26 @@ class GTFStoParquet:
 
         # merge agencies
         self.agencies, agency_mapper = self._merge_file(self.agencies, other.agencies)
-        self.stops, stop_mapper = self._merge_file(self.stops, other.stops)
-        self.routes, route_mapper = self._merge_file(self.routes, other.routes)
 
-        # merge lines
+        other_stops = other.stops.copy()
+        other_routes = other.routes.copy()
         other_lines = other.lines.copy()
 
-        # remap agency_gid in stops and routes
+        # remap agency_gid in the other stops, routes and lines only: the
+        # colliding values also exist in self and must keep their meaning there
         if len(agency_mapper) > 0:
             transitlog.info(
                 f"Renumbering {len(agency_mapper)} agency values to avoid collisions"
             )
-            self.stops["agency_gid"] = (
-                self.stops["agency_gid"]
-                .map(agency_mapper)
-                .fillna(self.stops["agency_gid"])
-            )
-            self.routes["agency_gid"] = (
-                self.routes["agency_gid"]
-                .map(agency_mapper)
-                .fillna(self.routes["agency_gid"])
-            )
-            other_lines["agency_gid"] = (
-                other_lines["agency_gid"]
-                .map(agency_mapper)
-                .fillna(other_lines["agency_gid"])
-            )
+            for frame in (other_stops, other_routes, other_lines):
+                frame["agency_gid"] = (
+                    frame["agency_gid"]
+                    .map(agency_mapper)
+                    .fillna(frame["agency_gid"])
+                )
+
+        self.stops, stop_mapper = self._merge_file(self.stops, other_stops)
+        self.routes, route_mapper = self._merge_file(self.routes, other_routes)
 
         # remap from_stop, to_stop and route_gid in lines to match new ids
         if len(stop_mapper) > 0:
@@ -487,9 +481,18 @@ class GTFStoParquet:
 
         routes = parser.get_routes().data
 
-        # agency_id may not be set if only one agency, set agency_id value
-        if len(routes.loc[routes.agency_id.isna()]) > 0:
-            routes["agency_id"] = self.agency["agency_id"].head(0)
+        if self.agencies is None:
+            raise ValueError("Agencies must be parsed before routes")
+
+        # agency_id is optional in routes.txt only if there is one agency
+        missing_agency = routes["agency_id"].isna()
+        if missing_agency.any():
+            if len(self.agencies) != 1:
+                raise ValueError(
+                    "agency_id is required in routes.txt when there are "
+                    "several agencies"
+                )
+            routes.loc[missing_agency, "agency_id"] = self.agencies["agency_id"].iloc[0]
 
         # create route name
         routes["name"] = routes["route_short_name"]
@@ -505,9 +508,6 @@ class GTFStoParquet:
 
         # unique gid for routes
         routes["route_gid"] = hash_ids(routes, ["agency_id", "route_id"])
-
-        if self.agencies is None:
-            raise ValueError("Agencies must be parsed before routes")
 
         # add agency_gid
         routes = pd.merge(
@@ -554,11 +554,14 @@ class GTFStoParquet:
             df.loc[:, "level_index"] = levels.data["level_index"]
             df.loc[:, "level_name"] = levels.data["level_name"]
         else:
-            df = pd.merge(df, levels.data, on="level_id")
-            df = df.drop(columns="level_id")
+            # stops without level_id keep empty level values
+            df = pd.merge(df, levels.data, on="level_id", how="left")
+        df = df.drop(columns="level_id")
 
-        stations = self.stations(df.loc[df.location_type > 0])
-        stops = self.simple_stops(df.loc[df.location_type == 0])
+        # an empty location_type means 0 (stop or platform)
+        location_type = df["location_type"].fillna(0)
+        stations = self.stations(df.loc[location_type > 0])
+        stops = self.simple_stops(df.loc[location_type == 0])
 
         # TODO : update stop_locations in stops
 
@@ -909,6 +912,7 @@ class GTFStoParquet:
         """
 
         splitter = splitter or GTFStoParquet._split_conflicting_lines
+        lines = splitter(lines)
         return lines.set_index("seq_id")["line_gid"]
 
     @staticmethod
@@ -1021,7 +1025,7 @@ class GTFStoParquet:
         lines["departure"] = departure
         lines["_first_dep"] = lines["departure"].listarray.get(0)
 
-        return GTFStoParquet._finalize_line_gid(lines, sequence)
+        return GTFStoParquet._finalize_line_gid(lines)
 
     @staticmethod
     def is_invalid_dist(distance: pd.Series, sequence: pd.DataFrame) -> pd.Series:
@@ -1044,6 +1048,37 @@ class GTFStoParquet:
 
         return m1 | ((distance.notna()) & ((m2) | (m3) | (m4)))
 
+    @staticmethod
+    def interpolate_times(stops: pd.DataFrame) -> pd.DataFrame:
+        """Fill missing arrival and departure seconds.
+
+        A stop with only one of the two times gets the same value for both.
+        A stop with no time is linearly interpolated by stop position between
+        the surrounding timed stops. ``stops`` must be sorted by trip and stop
+        sequence, with times at the first and last stop of each trip (as
+        checked by GTFSStopTimesParser.validate), so the interpolation never
+        crosses two trips.
+        """
+
+        arrival = stops["arrival"].fillna(stops["departure"])
+        departure = stops["departure"].fillna(stops["arrival"])
+        missing = departure.isna()
+        if missing.any():
+            positions = np.arange(len(stops), dtype="float64")
+            known = ~missing.to_numpy()
+            filled = np.interp(
+                positions,
+                positions[known],
+                departure.to_numpy(dtype="float64", na_value=np.nan)[known],
+            )
+            filled = pd.Series(np.round(filled), index=stops.index)
+            departure = departure.fillna(filled)
+            arrival = arrival.fillna(filled)
+
+        stops["arrival"] = arrival.astype("int32[pyarrow]")
+        stops["departure"] = departure.astype("int32[pyarrow]")
+        return stops
+
     def parse_stoptimes(self, parser: GTFSParser, trip_ids: pd.Series) -> pd.DataFrame:
         """Parse Stop Times whose trips_ids are in trip_ids, add seq_id normalize headsign, stop_sequence and shape_dist"""
 
@@ -1064,6 +1099,7 @@ class GTFStoParquet:
         stops["arrival"] = self.to_seconds(stops["arrival_time"])
         stops["departure"] = self.to_seconds(stops["departure_time"])
         stops = stops.drop(columns=["departure_time", "arrival_time"])
+        stops = self.interpolate_times(stops)
 
         # stops.loc[:, "seq_id"] = self.sequence_id(stops)
         stops.loc[:, "stop_sequence"] = self.normalize_sequence(stops["seq_id"])
@@ -1237,7 +1273,7 @@ class GTFStoParquet:
 
         if "routes_drop_off" in cols:
             if "continuous_drop_off" in cols:
-                stops.loc[stops.continuous_drop_off.isna(), "continous_drop_off"] = (
+                stops.loc[stops.continuous_drop_off.isna(), "continuous_drop_off"] = (
                     stops["routes_drop_off"]
                 )
             else:
@@ -1246,7 +1282,7 @@ class GTFStoParquet:
 
         if "routes_pickup" in cols:
             if "continuous_pickup" in cols:
-                stops.loc[stops.continuous_pickup.isna(), "continous_pickup"] = stops[
+                stops.loc[stops.continuous_pickup.isna(), "continuous_pickup"] = stops[
                     "routes_pickup"
                 ]
             else:
@@ -1269,19 +1305,29 @@ class GTFStoParquet:
 
     @staticmethod
     def expand_days_and_compress(lines):
-        """Compress lines by line_gid, results are sorted by line_gid and stop_sequence"""
+        """Compress lines by line_gid, results are sorted by line_gid and stop_sequence.
+
+        ``lines`` has one row per trip and stop, with a ``_run_start`` column
+        (first departure of the trip). Departure and arrival lists are sorted
+        by run start time, day included: lists are chronological and the k-th
+        value of every stop of a line_gid belongs to the same run.
+        """
 
         df = lines.sort_values(["line_gid", "stop_sequence"], ignore_index=True)
 
-        merged = df.drop(columns=["departure", "arrival", "time"]).copy()
+        merged = df.drop(columns=["departure", "arrival", "time", "_run_start"])
         merged = merged.drop_duplicates(["line_gid", "stop_sequence"], keep="first")
         merged = merged.reset_index(drop=True)
 
-        cols = ["line_gid", "stop_sequence", "departure", "arrival", "time"]
+        cols = ["line_gid", "stop_sequence", "departure", "arrival", "_run_start", "time"]
         exploded = df[cols].explode("time")
         exploded["departure"] += exploded["time"]
         exploded["arrival"] += exploded["time"]
+        exploded["_run_start"] += exploded["time"]
         del exploded["time"]
+        exploded = exploded.sort_values(
+            ["line_gid", "stop_sequence", "_run_start"], kind="stable"
+        )
 
         cols = ["line_gid", "stop_sequence"]
         merged.loc[:, "departure"] = ls.list_array(
@@ -1385,6 +1431,7 @@ class GTFStoParquet:
         # add line index
         line_ids = self.line_id(df, split_by="route_gid").to_frame("line_gid")
         df = pd.merge(df, line_ids, left_on="seq_id", right_index=True)
+        df["_run_start"] = df.groupby("seq_id")["departure"].transform("min")
         del df["seq_id"]
 
         df = self.expand_days_and_compress(df)

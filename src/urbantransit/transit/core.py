@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 import pyarrow as pa
+from pyproj import CRS
 from sklearn.cluster import DBSCAN
 
 from ..utils.time import WEEKDAYS, DayTime, day_from_seconds, seconds_to_text
@@ -60,8 +61,8 @@ class Transit:
         stop_crs = self.stops.data.crs
 
         if transfers is not None:
-            transfer_crs = self.transfers.data.crs
-            if line_crs != transfer_crs:
+            transfer_crs = self.transfers.crs
+            if CRS.from_user_input(line_crs) != CRS.from_user_input(transfer_crs):
                 raise ValueError(
                     f"CRS mismatch: lines CRS is '{line_crs}' but transfers CRS is '{transfer_crs}'"
                 )
@@ -99,7 +100,7 @@ class Transit:
         agencies = Agencies.from_parquet(path, year=year, week=week)
 
         if "transfers.parquet" in [f.name for f in Path(path).glob("*.parquet")]:
-            transfers = Transfers.from_parquet(path, year=year, week=week)
+            transfers = Transfers.from_parquet(path)
         else:
             transfers = None
         return cls(lines, stops, agencies, transfers)
@@ -157,9 +158,7 @@ class Transit:
         re-syncs the agency and stop tables to the reduced line set.
         """
 
-        self.lines = self.lines.filter_time_range(
-            start.to_seconds(), end.to_seconds(), inclusive
-        )
+        self.lines = self.lines.filter_time_range(start, end, inclusive)
 
         # invalidate transfers
         self.transfers = None
@@ -184,12 +183,14 @@ class Transit:
         _bbox = self.agencies.routes()["bbox"]
         xmin, xmax, ymin, ymax = bounding_box
 
-        x_mask = _bbox.struct.field("xmin").between(xmin, xmax) | _bbox.struct.field(
-            "xmax"
-        ).between(xmin, xmax)
-        y_mask = _bbox.struct.field("ymin").between(ymin, ymax) | _bbox.struct.field(
-            "ymax"
-        ).between(ymin, ymax)
+        # rectangles intersect when they overlap on both axes, which also
+        # keeps routes whose bounding box contains the whole window
+        x_mask = (_bbox.struct.field("xmin") <= xmax) & (
+            _bbox.struct.field("xmax") >= xmin
+        )
+        y_mask = (_bbox.struct.field("ymin") <= ymax) & (
+            _bbox.struct.field("ymax") >= ymin
+        )
 
         route_gids = _bbox.loc[x_mask & y_mask].index.copy()
 

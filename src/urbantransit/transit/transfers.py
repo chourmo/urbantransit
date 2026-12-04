@@ -1,15 +1,22 @@
+import json
 from pathlib import Path
 
 import listandstruct as ls
+import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from geometryhelpers import first_point, last_point, pairs
+from pyproj import CRS
 
 from ..constants import LAST_STOP
 from ..utils.logging import transitlog
 
 DISTANCE_TYPE = float | pd.Series | dict[str, float]
+
+# Parquet schema metadata key holding the parameters used to build transfers
+METADATA_KEY = b"urbantransit_transfers"
 
 class Transfers:
     """Class to store transfer dataframe and metadata used to create it"""
@@ -94,23 +101,30 @@ class Transfers:
             drop_same="line_gid",
         )
         df = df.drop(columns=["max_dist", "to_to_max_dist"])
-        _l = len(df)
-        transitlog.info(f"{_l} base transfers")
+        transitlog.info(f"{len(df)} base transfers")
+        _l = max(len(df), 1)  # avoid dividing by zero in the logs below
+        cols = ["line_gid", "stop_sequence", "to_line_gid", "to_stop_sequence"]
+
+        def _empty():
+            transitlog.warning("No transfer found")
+            return cls(df[cols].iloc[0:0], min_transfer, max_transfer, dists, crs)
 
         # drop not intersecting time ranges
-
         df = cls._drop_time_range(df)
         transitlog.info(f"{(_l - len(df)) / _l:.1%} as incompatible time ranges")
 
         # filter transfers
         df = cls._drop_duplicated_lines(df)
         transitlog.info(f"{(_l - len(df)) / _l:.1%} as duplicated to same lines")
+        if df.empty:
+            return _empty()
 
         df = cls._drop_by_time(df, max_transfer)
         transitlog.info(f"{(_l - len(df)) / _l:.1%} as out of time range")
+        if df.empty:
+            return _empty()
 
         # compact transfers by line_gid / stop_sequence source and target
-        cols = ["line_gid", "stop_sequence", "to_line_gid", "to_stop_sequence"]
         grpcols = ["line_gid", "stop_sequence"]
         to_line = ls.list_array(df["to_line_gid"], df[grpcols], ignore_index=True)
         to_seq = ls.list_array(
@@ -193,35 +207,50 @@ class Transfers:
             raise TypeError("distance must be either a dict or a numeric value")
 
     @classmethod
-    def from_parquet(
-        cls,
-        path: str | Path,
-        crs: str,
-        min_transfer: int,
-        max_transfer: int,
-        dists: DISTANCE_TYPE,
-    ) -> "Transfers":
-        """open parquet file"""
+    def from_parquet(cls, path: str | Path) -> "Transfers":
+        """Read transfers and the parameters used to build them from path."""
         filepath = Path(path) / cls.FILE
         try:
             table = pq.read_table(filepath)
-        except (FileNotFoundError, OSError):
-            return None
+            value = (table.schema.metadata or {}).get(METADATA_KEY)
+            if value is None:
+                raise ValueError("missing transfer parameters in Parquet metadata")
+            params = json.loads(value)
         except Exception as e:
             raise RuntimeError(f"Failed to read parquet file '{filepath}': {e}") from e
 
-        df = table.to_pandas(types_mapper=pd.ArrowDtype)
-        return cls(df, min_transfer, max_transfer, dists, crs)
+        dists = params["dists"]
+        if isinstance(dists, list):  # route_type -> distance pairs
+            dists = {route_type: dist for route_type, dist in dists}
 
-    def to_parquet(self, path: str | Path, name: str | None = None):
-        """save data to parquet at path with GTFS metadata"""
-        path = Path(path)
-        table = pa.Table.from_pandas(self.data, index=False)
-        metadata = table.schema.metadata
-        metadata.update(self._gtfs_metadata())
+        df = table.to_pandas(types_mapper=pd.ArrowDtype)
+        return cls(
+            df, params["min_transfer"], params["max_transfer"], dists, params["crs"]
+        )
+
+    def to_parquet(self, path: str | Path):
+        """Save transfers to path, with their parameters in the Parquet metadata."""
+
+        if isinstance(self.dists, dict):
+            # JSON object keys are strings: store pairs to keep route_type ints
+            dists = [[key, float(value)] for key, value in self.dists.items()]
+        elif isinstance(self.dists, (int, float)):
+            dists = float(self.dists)
+        else:
+            raise TypeError("only numeric or dict distances can be saved")
+
+        params = {
+            "min_transfer": int(self.min_transfer),
+            "max_transfer": int(self.max_transfer),
+            "dists": dists,
+            "crs": CRS.from_user_input(self.crs).to_wkt(),
+        }
+
+        table = pa.Table.from_pandas(self.data, preserve_index=False)
+        metadata = dict(table.schema.metadata or {})
+        metadata[METADATA_KEY] = json.dumps(params).encode()
         table = table.replace_schema_metadata(metadata)
-        write_path = path / self.filename(name)
-        pq.write_table(table, write_path)
+        pq.write_table(table, Path(path) / self.FILE)
 
     # -----------------------------------------------------------------------------------
 
@@ -233,24 +262,30 @@ class Transfers:
 
         transf = self.data.explode(["to_line_gid", "to_stop_sequence"])
 
-        # add timetable to upstream and downstream transfers
+        # add timetable to upstream and downstream transfers; inner joins and
+        # the length filters drop transfers from or to lines without timetable
+        # in the filtered time range. This must happen before any listarray
+        # operation, which misaligns rows when some lists are missing.
+        timetable = lines[["line_gid", "stop_sequence", "departure", "travel"]]
+        timetable = timetable.loc[(timetable["departure"].list.len() > 0).fillna(False)]
+
         transf = pd.merge(
             transf,
-            lines[["line_gid", "stop_sequence", "departure", "travel"]],
+            timetable,
             left_on=["line_gid", "stop_sequence"],
             right_on=["line_gid", "stop_sequence"],
-            how="left",
-        )
+            how="inner",
+        ).reset_index(drop=True)
 
         transf["arrival"] = transf["departure"].listarray.add(transf["travel"])
         transf = transf.drop(columns=["travel", "departure"])
 
         transf = pd.merge(
             transf,
-            lines[["line_gid", "stop_sequence", "departure"]],
+            timetable[["line_gid", "stop_sequence", "departure"]],
             left_on=["to_line_gid", "to_stop_sequence"],
             right_on=["line_gid", "stop_sequence"],
-            how="left",
+            how="inner",
             suffixes=("", "_to"),
         )
 
@@ -258,21 +293,71 @@ class Transfers:
         transf = transf.drop(columns=["line_gid_to", "stop_sequence_to"])
         transf = transf.reset_index(drop=True)
 
-        # drop transfers with non matching timetables
+        # a transfer is possible if the target line still departs after the
+        # first arrival plus min_transfer
         transf["_threshold"] = transf["arrival"].listarray.add(self.min_transfer)
-        mask = transf["_threshold"].listarray.intersects(transf["to_departure"])
-        transf = transf.loc[mask].copy()
+        mask = transf["_threshold"].listarray.aggregate("min") <= transf[
+            "to_departure"
+        ].listarray.aggregate("max")
+        transf = transf.loc[mask.fillna(False).astype(bool)].copy()
 
-        # corresponding departure timepoints array
-        transf["to_timepoint"] = transf["_threshold"].listarray.match(
-            transf["to_departure"]
+        transf = transf.reset_index(drop=True)
+        arrival, to_timepoint, keep = self._next_departure_positions(
+            transf["arrival"], transf["_threshold"], transf["to_departure"]
         )
         del transf["_threshold"]
+        transf["arrival"] = arrival
+        transf["to_timepoint"] = to_timepoint
 
-        # filter NA to_timepoint and array
-        na_mask = transf["to_timepoint"].listarray.isna()
-        transf["to_timepoint"] = transf["to_timepoint"].listarray.filter(na_mask)
-        transf["arrival"] = transf["arrival"].listarray.filter(na_mask)
-        transf = transf.dropna(subset="to_timepoint")
+        return transf.loc[keep].reset_index(drop=True)
 
-        return transf.reset_index(drop=True)
+    @staticmethod
+    def _next_departure_positions(
+        arrival: pd.Series, threshold: pd.Series, departure: pd.Series
+    ) -> tuple[pd.Series, pd.Series, np.ndarray]:
+        """Position in each departure list of the first departure at or after
+        each threshold (arrival + min_transfer).
+
+        Lists must be sorted and without nulls. Thresholds after the last
+        departure have no position: as lists are sorted, they are always at
+        the end of a list and are removed, together with their arrival, so
+        that the k-th value still belongs to the k-th trip of the source line.
+
+        Returns the arrival and position ListArray Series, and a boolean mask
+        of the rows that keep at least one possible transfer.
+        """
+
+        def _single(series):
+            arr = pa.array(series, from_pandas=True)
+            return arr.combine_chunks() if isinstance(arr, pa.ChunkedArray) else arr
+
+        thr, dep, arr = _single(threshold), _single(departure), _single(arrival)
+        n = len(thr)
+        thr_len = pc.list_value_length(thr).to_numpy(zero_copy_only=False)
+        dep_len = pc.list_value_length(dep).to_numpy(zero_copy_only=False)
+        thr_vals = thr.flatten().to_numpy(zero_copy_only=False).astype("int64")
+        dep_vals = dep.flatten().to_numpy(zero_copy_only=False).astype("int64")
+        arr_vals = arr.flatten().to_numpy(zero_copy_only=False)
+
+        # one global search: shift each row by row * step so that the
+        # concatenated departure lists are sorted as a whole
+        step = int(max(thr_vals.max(initial=0), dep_vals.max(initial=0))) + 1
+        thr_rows = np.repeat(np.arange(n, dtype="int64"), thr_len)
+        dep_rows = np.repeat(np.arange(n, dtype="int64"), dep_len)
+        found = np.searchsorted(
+            dep_vals + dep_rows * step, thr_vals + thr_rows * step, side="left"
+        )
+        dep_start = np.concatenate([[0], np.cumsum(dep_len)[:-1]]).astype("int64")
+        positions = found - dep_start[thr_rows]
+        valid = positions < dep_len[thr_rows]
+
+        counts = np.bincount(thr_rows[valid], minlength=n)
+        offsets = pa.array(np.concatenate([[0], np.cumsum(counts)]), type=pa.int32())
+
+        def _lists(values, type_):
+            listarray = pa.ListArray.from_arrays(offsets, pa.array(values, type=type_))
+            return pd.Series(listarray, dtype=pd.ArrowDtype(listarray.type))
+
+        new_arrival = _lists(arr_vals[valid], arr.type.value_type)
+        new_positions = _lists(positions[valid], pa.uint32())
+        return new_arrival, new_positions, counts > 0

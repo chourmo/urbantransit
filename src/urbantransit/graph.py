@@ -247,8 +247,11 @@ class TransitGraph:
 
         # Initialize the values of all nodes
 
+        # max_travel is a duration in seconds; the search compares it with
+        # absolute times in seconds from Monday 00:00
+        end_time = start.to_seconds() + max_travel
         filtered = self.lines.filter_time_range(
-            start, start.shift(max_travel), inclusive="both"
+            start, start.shift(seconds=max_travel), inclusive="both"
         )
         self.line_cache = self.make_line_cache(filtered)
         self.nodes = self.make_nodes(filtered.line_stops(geometry=True))
@@ -258,9 +261,9 @@ class TransitGraph:
 
         self.search_results = {}  # node:(timepoint, transfer round) with lowest timepoint
 
-        self._shortest_distance(sources, max_transfers, max_travel)
+        self._shortest_distance(sources, max_transfers, end_time)
 
-        results = self.format_results(start, max_travel)
+        results = self.format_results(start, end_time)
 
         # format results into dataframe
         self.line_cache = None

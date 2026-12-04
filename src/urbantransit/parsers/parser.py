@@ -406,7 +406,10 @@ class GTFSParser:
             path = self.path / name
             array = csv.read_csv(path, convert_options=convert, parse_options=parse)
 
-        return array.to_pandas(types_mapper=pd.ArrowDtype)
+        # large files are read in several chunks: merge them so that every
+        # column is a single contiguous array, which listandstruct (< 0.5.1)
+        # and some pyarrow functions require
+        return array.combine_chunks().to_pandas(types_mapper=pd.ArrowDtype)
 
     def update(self, mapper: dict[str, Any]):
         """Update file in zip or directory based on on a dict of filename : new dataframe"""
@@ -414,6 +417,8 @@ class GTFSParser:
         if self.is_dir():
             for filename, parser in mapper.items():
                 parser.to_file(self.path / filename)
+            self._parser_cache.clear()
+            return
 
         # extract files from zip in temporary folder
         temp_path = self.path.with_stem(self.path.stem + "_temp")
@@ -421,7 +426,7 @@ class GTFSParser:
         with (
             zipfile.ZipFile(self.path, "r") as archive,
             zipfile.ZipFile(
-                temp_path, "w", compression=zipfile.ZIP_BZIP2, compresslevel=8
+                temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
             ) as new_archive,
         ):
             # save new files
@@ -432,8 +437,13 @@ class GTFSParser:
                     zipfile.Path(archive, filename).name, stream.getvalue()
                 )
 
-            # copy unmodified files
-            for file in [x for x in archive.namelist() if x not in mapper]:
+            # copy unmodified files, compared by name to handle inner folders
+            for file in [
+                x
+                for x in archive.namelist()
+                if not zipfile.Path(archive, x).is_dir()
+                and zipfile.Path(archive, x).name not in mapper
+            ]:
                 new_archive.writestr(
                     zipfile.Path(archive, file).name, archive.open(file).read()
                 )
@@ -483,7 +493,7 @@ class GTFSParser:
         with (
             zipfile.ZipFile(self.path, "r") as archive,
             zipfile.ZipFile(
-                temp_path, "w", compression=zipfile.ZIP_BZIP2, compresslevel=8
+                temp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
             ) as new_archive,
         ):
             for file in [

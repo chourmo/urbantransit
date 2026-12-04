@@ -1,0 +1,129 @@
+"""Tests of the GTFS to Parquet conversion on the hand-made feed."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import WEEK, YEAR
+
+from urbantransit.parsers import GTFStoParquet
+
+MONDAY_8H = 8 * 3600
+
+
+def ids(series) -> np.ndarray:
+    """uint64 ids as numpy: comparing a uint64[pyarrow] Series with a Python
+    int above 2**63 raises OverflowError in pandas / pyarrow."""
+    return np.asarray(series, dtype="uint64")
+
+
+@pytest.fixture
+def feed(feed_dir):
+    return GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+
+
+def first_departures(lines: pd.DataFrame, route_name: str) -> dict:
+    """line_gid -> Monday departures at the first stop of each line of a route."""
+    df = lines.loc[lines["name"] == route_name]
+    first = df.loc[df.groupby("line_gid")["stop_sequence"].idxmin()]
+    return {
+        gid: sorted(t - MONDAY_8H for t in deps if t < 24 * 3600)
+        for gid, deps in zip(first["line_gid"], first["departure"])
+    }
+
+
+def test_conversion_tables(feed):
+    assert len(feed.agencies) == 1
+    assert sorted(feed.routes["name"]) == ["A", "B"]
+    # S1 is the only stop with a level: no stop is lost by the levels merge
+    assert len(feed.stops) == 8
+    assert feed.stops.set_index("stop_id").loc["S1", "level_name"] == "Street"
+
+
+def test_routes_without_agency_id_get_the_agency(feed):
+    assert (ids(feed.routes["agency_gid"]) == ids(feed.agencies.index)[0]).all()
+
+
+def test_overtaking_trip_gets_its_own_line(feed):
+    departures = first_departures(feed.lines, "A")
+    # TA1 (8:00) and TA3 (8:30) share a line, TA2 (8:02) overtakes TA1
+    assert sorted(departures.values()) == [[0, 1800], [120]]
+
+
+def test_timetables_are_chronological(feed):
+    for deps in feed.lines["departure"]:
+        assert np.all(np.diff(np.asarray(deps, dtype="int64")) >= 0)
+
+
+def test_missing_time_is_interpolated(feed):
+    lines = feed.lines.loc[feed.lines["name"] == "A"]
+    line = next(
+        gid for gid, deps in first_departures(feed.lines, "A").items() if 0 in deps
+    )
+    arcs = lines.loc[ids(lines["line_gid"]) == line].sort_values("stop_sequence")
+    # TA1: S1 8:00, S2 interpolated half way to S3 8:10 -> 8:05
+    s1_to_s2 = arcs.iloc[0]
+    assert s1_to_s2["departure"][0] == MONDAY_8H
+    assert s1_to_s2["travel"][0] == 300
+
+
+def test_line_columns(feed):
+    columns = set(feed.lines.columns)
+    assert {"continuous_pickup", "continuous_drop_off", "wheelchair_accessible"} <= columns
+    assert not any("continous" in c for c in columns)
+
+
+def test_parquet_roundtrip(feed, tmp_path):
+    from urbantransit import Transit
+
+    feed.to_parquet(tmp_path)
+    transit = Transit.from_directory(tmp_path)
+    assert (transit.year, transit.week) == (YEAR, WEEK)
+    assert len(transit.lines.data) == len(feed.lines)
+
+
+def test_merge_keeps_each_feed_agency(feed_dir):
+    first = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+    second = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+    first_agency = ids(first.agencies.index)[0]
+    first_stops = ids(first.stops.index)
+
+    first.merge(second)
+
+    # same agency name and timezone: the second agency is renumbered
+    assert len(first.agencies) == 2
+    stop_agency = ids(first.stops["agency_gid"])
+    from_first = np.isin(ids(first.stops.index), first_stops)
+    assert (stop_agency[from_first] == first_agency).all()
+    assert (~from_first).sum() == 8
+    assert (stop_agency[~from_first] != first_agency).all()
+
+
+def test_last_trip_of_the_feed_keeps_its_last_stop(feed):
+    # TB2 is the last row of stop_times.txt: B1 -> B4 gives 3 arcs
+    lines_b = feed.lines.loc[feed.lines["name"] == "B"]
+    assert lines_b.groupby("line_gid").size().tolist() == [3]
+    assert [len(deps) for deps in lines_b["departure"]] == [14, 14, 14]  # 2 runs x 7 days
+
+
+@pytest.mark.network
+def test_real_feed_conversion(tmp_path):
+    """Download and convert a real, medium-sized feed (Kicéo, Vannes)."""
+    from urbantransit import TransportDataGouv
+    from urbantransit.parsers import GTFSParser
+
+    api = TransportDataGouv()
+    resources = api.search(dataset="reseau-urbain-kiceo", format="GTFS", resource_type="main")
+    if resources.empty:
+        pytest.skip("Kicéo GTFS not found on transport.data.gouv.fr")
+    path = api.download(tmp_path, resources=resources.head(1))[0]
+
+    stats = GTFSParser(path).calendar_statistics()
+    full_weeks = stats.loc[stats["days_of_week"] == 7]
+    if full_weeks.empty:
+        pytest.skip("no complete week in the current Kicéo feed")
+    year, week = full_weeks.index[0]
+
+    feed = GTFStoParquet(path, crs="EPSG:2154", year=int(year), week=int(week))
+    assert len(feed.lines) > 0 and len(feed.stops) > 0
+    for deps in feed.lines["departure"]:
+        assert np.all(np.diff(np.asarray(deps, dtype="int64")) >= 0)

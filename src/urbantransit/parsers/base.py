@@ -57,6 +57,10 @@ class GTFSFileParser:
         else:
             self.empty = False
 
+        # drop columns not in spec and without defaults, add missing columns
+        # with defaults (before the checks and conversions below)
+        df = self.set_defaults(df, spec, defaults)
+
         # check unicity of unique_ids
         if unique_id is not None:
             unique_columns = (
@@ -70,16 +74,19 @@ class GTFSFileParser:
                     f'{", ".join(unique_columns)} is not unique in {filename}'
                 )
 
-        # parse booleans
+        # parse booleans, remember columns with values outside the mapping
+        self._invalid_booleans: list[str] = []
         if boolean_cols is not None:
+            df = df.copy()
             cols = df.columns
             for col, (is_true, is_false, is_empty) in (
                 x for x in boolean_cols.items() if x[0] in cols
             ):
+                allowed = df[col].isna() | df[col].isin([is_true, is_false, is_empty])
+                if not allowed.all():
+                    self._invalid_booleans.append(col)
                 df[col] = self.to_boolean(df[col], is_true, is_false, is_empty)
 
-        # drop columns not in spec and without defaults
-        df = self.set_defaults(df, spec, defaults)
         self.data = df
 
     # validation rules, overridden by each file parser
@@ -99,7 +106,13 @@ class GTFSFileParser:
             return
 
         self._validate_required()
+        if self._invalid_booleans:
+            raise ValueError(
+                f"invalid {', '.join(self._invalid_booleans)} values in {self.filename}"
+            )
         for field, values in self.enum_fields.items():
+            if self.boolean_cols and field in self.boolean_cols:
+                continue  # already checked before the boolean conversion
             self._validate_enum(field, values)
         for field, (minimum, maximum) in self.range_fields.items():
             self._validate_range(field, minimum, maximum)
@@ -158,44 +171,59 @@ class GTFSFileParser:
         new_cols = [col for col in defaults if col not in res.columns]
 
         for col in new_cols:
-            res[col] = pd.Series(data=defaults[col], dtype=spec[col][1])
+            res[col] = pd.Series(defaults[col], index=res.index, dtype=object).astype(
+                pd.ArrowDtype(spec[col])
+            )
 
         return res
 
     @staticmethod
     def to_boolean(df: pd.Series, trueValue: Any, falseValue: Any, emptyValue: Any):
-        """Map df to nullable boolean"""
-        res = df.map({True: trueValue, False: falseValue})
-        res.loc[df == emptyValue] = pd.NA
-        return res.astype(pd.ArrowDtype(pa.bool_()))
+        """Map file values to a nullable boolean: trueValue to True,
+        falseValue to False, emptyValue, missing or other values to NA"""
+        res = pd.Series(pd.NA, index=df.index, dtype=pd.ArrowDtype(pa.bool_()))
+        res[(df == trueValue).fillna(False).astype(bool)] = True
+        res[(df == falseValue).fillna(False).astype(bool)] = False
+        return res
 
     @staticmethod
     def bool_to_value(
         df: pd.Series, dtype, trueValue: Any, falseValue: Any, emptyValue: Any
     ) -> pd.Series:
-        """convert a boolean Series to a series of dtype based on trueValue and emptyValue"""
+        """Map a nullable boolean back to file values: True to trueValue,
+        False to falseValue and NA to emptyValue"""
 
-        res = df.map({trueValue: True, falseValue: False}).astype(dtype)
-        res.loc[df == emptyValue] = pd.NA
-
+        res = pd.Series(emptyValue, index=df.index).astype(dtype)
+        res[(df == True).fillna(False).astype(bool)] = trueValue  # noqa: E712
+        res[(df == False).fillna(False).astype(bool)] = falseValue  # noqa: E712
         return res
 
     def to_file(self, path_or_buf, sep=','):
         """save to csv to path of buffer, convert boolean columns to values"""
 
-        df = self.data
+        df = self.data.copy()
+        boolean_cols = self.boolean_cols or {}
 
-        # map booleans to int if not in boolean_cols (simple case)
-        for col in [x for x in df.columns if pd.api.types.is_bool_dtype(df[x])]:
-            df[col] = df[col].astype(pd.ArrowDtype(pa.uint8()))
+        # map booleans to 0 / 1 if not in boolean_cols (simple case)
+        for col in df.columns:
+            if col not in boolean_cols and pd.api.types.is_bool_dtype(df[col]):
+                df[col] = df[col].astype(pd.ArrowDtype(pa.uint8()))
 
         # map booleans for cols in boolean_cols
-        if self.boolean_cols is not None:
-            for col, (trueValue, falseValue, emptyValue) in self.boolean_cols.items():
+        for col, (trueValue, falseValue, emptyValue) in boolean_cols.items():
+            if col in df.columns:
                 dtype = pd.ArrowDtype(self.spec[col])
                 df[col] = self.bool_to_value(
                     df[col], dtype, trueValue, falseValue, emptyValue
                 )
+
+        # GTFS dates are written YYYYMMDD
+        for col in df.columns:
+            if pd.api.types.is_datetime64_any_dtype(df[col]) or (
+                isinstance(df[col].dtype, pd.ArrowDtype)
+                and pa.types.is_timestamp(df[col].dtype.pyarrow_dtype)
+            ):
+                df[col] = df[col].dt.strftime("%Y%m%d")
 
         if self.file_type == 'csv':
             df.to_csv(path_or_buf, sep=sep, index=False)
@@ -218,6 +246,7 @@ class _ConfiguredGTFSFileParser(GTFSFileParser):
             defaults=self.defaults,
             boolean_cols=self.boolean_cols,
             is_required=self.is_required,
+            unique_id=self.unique_id,
             file_type=self.file_type,
             base_name=base_name,
         )

@@ -7,7 +7,7 @@ STOP_TIMES_SPEC: dict[str, Any] = {
     'arrival_time': pa.string(),
     'departure_time': pa.string(),
     'stop_id': pa.string(),
-    'stop_sequence': pa.uint16(),
+    'stop_sequence': pa.uint32(),
     'stop_headsign': pa.string(),
     'pickup_type': pa.uint8(),
     'drop_off_type': pa.uint8(),
