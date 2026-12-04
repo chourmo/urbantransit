@@ -96,14 +96,20 @@ class GTFSParser:
         # test if either calendar.txt or calendar_dates.txt exist
         return "calendar.txt" in self.files or "calendar_dates.txt" in self.files
 
-    def validate(self) -> bool:
+    def validate(self, time_order: str = "raise") -> bool:
         """Validate every supported GTFS file in the feed.
 
         Each parser validates its file while loading it (required columns and
         unique identifiers), then validates its content with its own `validate`
         method (required values, enumerations, ranges and file specific rules).
         Parsing or validation errors are raised to the caller.
+
+        time_order: "raise" (default) or "warn" when times go backwards along
+        a trip in stop_times.txt; "warn" logs a warning and goes on.
         """
+
+        if time_order not in ("raise", "warn"):
+            raise ValueError('time_order must be "raise" or "warn"')
 
         parser_classes = (
             GTFSAgencyParser,
@@ -120,7 +126,10 @@ class GTFSParser:
         )
 
         for parser_class in parser_classes:
-            self._get_parser(parser_class).validate()
+            file_parser = self._get_parser(parser_class)
+            if parser_class is GTFSStopTimesParser:
+                file_parser.time_order = time_order
+            file_parser.validate()
 
         return True
 

@@ -23,6 +23,8 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
     required_fields = ("trip_id", "stop_id", "stop_sequence")
     enum_fields = {"pickup_type": range(4), "drop_off_type": range(4)}
     range_fields = {"stop_sequence": (0, None), "shape_dist_traveled": (0, None)}
+    # "raise" or "warn" when times go backwards along a trip (see validate)
+    time_order: str = "raise"
 
     def set_sequence_id(
         self, id: str = 'trip_id', name: str = 'seq_id'
@@ -193,7 +195,11 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         if backwards.any():
             trips = times.loc[backwards, "trip_id"].drop_duplicates()
             examples = ", ".join(str(t) for t in trips.head(5))
-            raise ValueError(
+            message = (
                 f"times go backwards in {len(trips)} trips of stop_times.txt "
                 f"(e.g. {examples})"
             )
+            if self.time_order == "warn":
+                transitlog.warning(f"{self.base_name} : {message}")
+            else:
+                raise ValueError(message)

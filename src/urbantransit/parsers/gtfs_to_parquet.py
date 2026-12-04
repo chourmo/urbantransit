@@ -97,7 +97,9 @@ class GTFStoParquet:
         if days != 7:
             self.check_week_in_period(parser, year, week, allow_partial_week)
             transitlog.info(f"{self.name} : service on {days} days in week {week}")
-        parser.validate()
+        # times going backwards are errors in the feed, but the timetable is
+        # still usable: convert with a warning (negative travel times)
+        parser.validate(time_order="warn")
         self.agencies = self.parse_agency(parser)
         self.feedinfo = self.parse_feedinfo(parser)
 

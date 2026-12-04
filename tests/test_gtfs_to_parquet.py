@@ -190,3 +190,19 @@ def test_service_period_from_calendar_dates(tmp_path):
     path = write_feed(tmp_path / "feed", **{"calendar_dates.txt": calendar_dates})
     start, end = GTFSParser(path).service_period()
     assert (start, end) == (pd.Timestamp("2026-03-01"), pd.Timestamp("2026-03-10"))
+
+
+def test_times_going_backwards_are_converted_with_a_warning(tmp_path, caplog):
+    import logging
+
+    from conftest import FILES, write_feed
+
+    # TB1 arrives at B2 at 08:09, before leaving B1 at 08:10 (negative travel)
+    stop_times = FILES["stop_times.txt"].replace(
+        "TB1,08:12:00,08:12:00,B2,2", "TB1,08:09:00,08:12:00,B2,2"
+    )
+    path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    with caplog.at_level(logging.WARNING, logger="GTFS"):
+        feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+    assert "times go backwards in 1 trips" in caplog.text
+    assert len(feed.lines) > 0

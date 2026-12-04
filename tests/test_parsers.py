@@ -146,3 +146,18 @@ def test_departure_before_arrival_is_rejected(tmp_path):
     path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
     with pytest.raises(ValueError, match="TB1"):
         GTFSParser(path).validate()
+
+
+def test_times_going_backwards_can_warn(tmp_path, caplog):
+    import logging
+
+    stop_times = FILES["stop_times.txt"].replace(
+        "TA2,08:06:00,08:06:00,S3,3", "TA2,08:03:00,08:06:00,S3,3"
+    )
+    path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    with caplog.at_level(logging.WARNING, logger="GTFS"):
+        assert GTFSParser(path).validate(time_order="warn")
+    assert "times go backwards in 1 trips" in caplog.text
+
+    with pytest.raises(ValueError, match="time_order"):
+        GTFSParser(path).validate(time_order="ignore")
