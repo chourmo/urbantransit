@@ -15,3 +15,5 @@ dist/
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+# marimo session cache
+__marimo__/
