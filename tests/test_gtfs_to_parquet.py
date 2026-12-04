@@ -68,7 +68,11 @@ def test_missing_time_is_interpolated(feed):
 
 def test_line_columns(feed):
     columns = set(feed.lines.columns)
-    assert {"continuous_pickup", "continuous_drop_off", "wheelchair_accessible"} <= columns
+    assert {
+        "continuous_pickup",
+        "continuous_drop_off",
+        "wheelchair_accessible",
+    } <= columns
     assert not any("continous" in c for c in columns)
 
 
@@ -102,7 +106,11 @@ def test_last_trip_of_the_feed_keeps_its_last_stop(feed):
     # TB2 is the last row of stop_times.txt: B1 -> B4 gives 3 arcs
     lines_b = feed.lines.loc[feed.lines["name"] == "B"]
     assert lines_b.groupby("line_gid").size().tolist() == [3]
-    assert [len(deps) for deps in lines_b["departure"]] == [14, 14, 14]  # 2 runs x 7 days
+    assert [len(deps) for deps in lines_b["departure"]] == [
+        14,
+        14,
+        14,
+    ]  # 2 runs x 7 days
 
 
 @pytest.mark.network
@@ -112,7 +120,9 @@ def test_real_feed_conversion(tmp_path):
     from urbantransit.parsers import GTFSParser
 
     api = TransportDataGouv()
-    resources = api.search(dataset="reseau-urbain-kiceo", format="GTFS", resource_type="main")
+    resources = api.search(
+        dataset="reseau-urbain-kiceo", format="GTFS", resource_type="main"
+    )
     if resources.empty:
         pytest.skip("Kicéo GTFS not found on transport.data.gouv.fr")
     path = api.download(tmp_path, resources=resources.head(1))[0]
@@ -279,7 +289,9 @@ def _same(a: dict, b: dict) -> bool:
 
 def test_seed_gives_repeatable_ids(feed_dir):
     def convert(seed):
-        return _gids(GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed))
+        return _gids(
+            GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed)
+        )
 
     assert _same(convert(7), convert(7))
     assert not _same(convert(7), convert(8))
@@ -298,7 +310,9 @@ def test_seed_in_folder_parsing(feed_zip, tmp_path):
         shutil.copy(feed_zip, folder / name)
 
     def convert(seed):
-        return parse_gtfs_folder(folder, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed)
+        return parse_gtfs_folder(
+            folder, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed
+        )
 
     first, second = convert(5), convert(5)
     # both archives are converted and merged, with distinct stop ids

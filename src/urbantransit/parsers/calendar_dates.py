@@ -9,14 +9,14 @@ from .calendar_dates_schema import (
 class GTFSCalendarDatesParser(_ConfiguredGTFSFileParser):
     """Class to parse GTFS CalendarDates.txt file"""
 
-    filename: str = 'calendar_dates.txt'
+    filename: str = "calendar_dates.txt"
     is_required: bool = False
     unique_id: str | tuple[str, ...] | None = (
-        'service_id',
-        'date',
-        'exception_type',
+        "service_id",
+        "date",
+        "exception_type",
     )
-    file_type = 'csv'
+    file_type = "csv"
     spec = CALENDAR_DATES_SPEC
     defaults = CALENDAR_DATES_DEFAULTS
     boolean_cols = CALENDAR_DATES_BOOLEAN_COLS

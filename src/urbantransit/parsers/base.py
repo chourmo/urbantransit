@@ -16,7 +16,7 @@ class GTFSFileParser:
         boolean_cols: dict[str, tuple[Any, Any, Any]] | None = None,
         is_required: bool = True,
         unique_id: str | tuple[str, ...] | None = None,
-        file_type='csv',
+        file_type="csv",
         base_name: str | None = None,
     ):
         """Init from a dataframe, drop columns not in spec or defaults
@@ -50,7 +50,7 @@ class GTFSFileParser:
 
         if df is None:
             if is_required:
-                raise ValueError(f'{filename} is required but missing')
+                raise ValueError(f"{filename} is required but missing")
             else:
                 self.empty = True
                 df = self.empty_frame()
@@ -63,15 +63,13 @@ class GTFSFileParser:
 
         # check unicity of unique_ids
         if unique_id is not None:
-            unique_columns = (
-                (unique_id,) if isinstance(unique_id, str) else unique_id
-            )
+            unique_columns = (unique_id,) if isinstance(unique_id, str) else unique_id
             missing = set(unique_columns) - set(df.columns)
             if missing:
-                raise ValueError(f'{missing} is missing in {filename}')
+                raise ValueError(f"{missing} is missing in {filename}")
             if df.duplicated(list(unique_columns)).any():
                 raise ValueError(
-                    f'{", ".join(unique_columns)} is not unique in {filename}'
+                    f"{', '.join(unique_columns)} is not unique in {filename}"
                 )
 
         # parse booleans, remember columns with values outside the mapping
@@ -198,7 +196,7 @@ class GTFSFileParser:
         res[(df == False).fillna(False).astype(bool)] = falseValue  # noqa: E712
         return res
 
-    def to_file(self, path_or_buf, sep=','):
+    def to_file(self, path_or_buf, sep=","):
         """save to csv to path of buffer, convert boolean columns to values"""
 
         df = self.data.copy()
@@ -225,15 +223,15 @@ class GTFSFileParser:
             ):
                 df[col] = df[col].dt.strftime("%Y%m%d")
 
-        if self.file_type == 'csv':
+        if self.file_type == "csv":
             df.to_csv(path_or_buf, sep=sep, index=False)
 
 
 class _ConfiguredGTFSFileParser(GTFSFileParser):
-    filename: str = ''
+    filename: str = ""
     is_required: bool = True
     unique_id: str | tuple[str, ...] | None = None
-    file_type = 'csv'
+    file_type = "csv"
     spec: dict[str, Any] = {}
     defaults: dict[str, Any] | None = None
     boolean_cols: dict[str, tuple[Any, Any, Any]] | None = None

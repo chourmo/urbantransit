@@ -26,7 +26,9 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="urbantransit",
         description="Validate, clean and convert GTFS feeds to Parquet.",
     )
-    parser.add_argument("--version", action="version", version=f"urbantransit {__version__}")
+    parser.add_argument(
+        "--version", action="version", version=f"urbantransit {__version__}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     validate = commands.add_parser("validate", help="validate a GTFS feed or folder")

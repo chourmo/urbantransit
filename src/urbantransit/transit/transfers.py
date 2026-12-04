@@ -20,6 +20,7 @@ METADATA_KEY = b"urbantransit_transfers"
 # version of the transfers numbering: 2 since sources are keyed by arrival stop
 FORMAT_VERSION = 2
 
+
 class Transfers:
     """Class to store transfer dataframe and metadata used to create it"""
 

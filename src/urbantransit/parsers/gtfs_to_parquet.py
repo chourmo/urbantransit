@@ -171,8 +171,7 @@ class GTFStoParquet:
             detail = "the feed validity period is unknown"
         else:
             detail = (
-                f"the feed is valid from {period[0]:%Y-%m-%d} "
-                f"to {period[1]:%Y-%m-%d}"
+                f"the feed is valid from {period[0]:%Y-%m-%d} to {period[1]:%Y-%m-%d}"
             )
         message = (
             f"Week {week} of {year} ({monday:%Y-%m-%d} to {sunday:%Y-%m-%d}) is "
@@ -341,18 +340,14 @@ class GTFStoParquet:
 
         for name, data, preserve_index in tables:
             table_path = path / name
-            partition_path = (
-                table_path / f"year={self.year}" / f"week={self.week}"
-            )
+            partition_path = table_path / f"year={self.year}" / f"week={self.week}"
 
             existing_files = list(partition_path.rglob("*.parquet"))
             if existing_files and not overwrite:
                 existing = ds.dataset(partition_path, format="parquet").to_table(
                     columns=["agency_gid"]
                 )
-                existing_agency_ids = set(
-                    existing.column("agency_gid").to_pylist()
-                )
+                existing_agency_ids = set(existing.column("agency_gid").to_pylist())
                 agency_ids = self._agency_ids(data)
                 data = data.loc[~agency_ids.isin(existing_agency_ids)]
 
@@ -396,9 +391,7 @@ class GTFStoParquet:
         if not overwrite:
             filenames = ("agencies.parquet", "stops.parquet", "lines.parquet")
             existing_files = [
-                path / filename
-                for filename in filenames
-                if (path / filename).exists()
+                path / filename for filename in filenames if (path / filename).exists()
             ]
             if existing_files:
                 raise FileExistsError(
@@ -454,7 +447,9 @@ class GTFStoParquet:
         seed = getattr(self, "_rng", None)
 
         # merge agencies
-        self.agencies, agency_mapper = self._merge_file(self.agencies, other.agencies, seed=seed)
+        self.agencies, agency_mapper = self._merge_file(
+            self.agencies, other.agencies, seed=seed
+        )
 
         other_stops = other.stops.copy()
         other_routes = other.routes.copy()
@@ -468,13 +463,13 @@ class GTFStoParquet:
             )
             for frame in (other_stops, other_routes, other_lines):
                 frame["agency_gid"] = (
-                    frame["agency_gid"]
-                    .map(agency_mapper)
-                    .fillna(frame["agency_gid"])
+                    frame["agency_gid"].map(agency_mapper).fillna(frame["agency_gid"])
                 )
 
         self.stops, stop_mapper = self._merge_file(self.stops, other_stops, seed=seed)
-        self.routes, route_mapper = self._merge_file(self.routes, other_routes, seed=seed)
+        self.routes, route_mapper = self._merge_file(
+            self.routes, other_routes, seed=seed
+        )
 
         # remap from_stop, to_stop and route_gid in lines to match new ids
         if len(stop_mapper) > 0:
@@ -500,7 +495,9 @@ class GTFStoParquet:
                 .fillna(other_lines["route_gid"])
             )
 
-        self.lines, _ = self._merge_file(self.lines, other_lines, column="line_gid", seed=seed)
+        self.lines, _ = self._merge_file(
+            self.lines, other_lines, column="line_gid", seed=seed
+        )
 
     # -----------------------------
     # FeedInfo.txt parser
@@ -851,7 +848,9 @@ class GTFStoParquet:
         lines["line_gid"] = lines["line_gid"].astype("uint64[pyarrow]")
 
         while True:
-            lines = GTFStoParquet._sort_by_content(lines.drop(columns="_order", errors="ignore"))
+            lines = GTFStoParquet._sort_by_content(
+                lines.drop(columns="_order", errors="ignore")
+            )
 
             prev_arrival = lines.groupby("line_gid", sort=False)["arrival"].shift(1)
             prev_arrival = prev_arrival.where(prev_arrival.notna(), lines["arrival"])
@@ -1473,7 +1472,14 @@ class GTFStoParquet:
         merged = merged.drop_duplicates(["line_gid", "stop_sequence"], keep="first")
         merged = merged.reset_index(drop=True)
 
-        cols = ["line_gid", "stop_sequence", "departure", "arrival", "_run_start", "time"]
+        cols = [
+            "line_gid",
+            "stop_sequence",
+            "departure",
+            "arrival",
+            "_run_start",
+            "time",
+        ]
         exploded = df[cols].explode("time")
         exploded["departure"] += exploded["time"]
         exploded["arrival"] += exploded["time"]

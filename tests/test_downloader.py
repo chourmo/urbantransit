@@ -17,66 +17,119 @@ from urbantransit.downloader import GEO_API_URL, TransportDataGouv
 # ----------------------------------------------------------------- fake data
 AOMS = {
     "features": [
-        {"properties": {"nom": "Rennes Métropole", "siren": "243500139",
-                        "insee_commune_principale": "35238", "departement": "35"}},
-        {"properties": {"nom": "Île-de-France Mobilités", "siren": "287500078",
-                        "insee_commune_principale": "75056", "departement": "75"}},
+        {
+            "properties": {
+                "nom": "Rennes Métropole",
+                "siren": "243500139",
+                "insee_commune_principale": "35238",
+                "departement": "35",
+            }
+        },
+        {
+            "properties": {
+                "nom": "Île-de-France Mobilités",
+                "siren": "287500078",
+                "insee_commune_principale": "75056",
+                "departement": "75",
+            }
+        },
         # A region acting as AOM appears once per CC, with the same SIREN
-        {"properties": {"nom": "Région Bretagne (CC de Belle Ile en Mer)",
-                        "siren": "233500016", "insee_commune_principale": "56241",
-                        "departement": "56"}},
-        {"properties": {"nom": "Région Bretagne (CC Leff Armor Communauté)",
-                        "siren": "233500016", "insee_commune_principale": "22158",
-                        "departement": "22"}},
+        {
+            "properties": {
+                "nom": "Région Bretagne (CC de Belle Ile en Mer)",
+                "siren": "233500016",
+                "insee_commune_principale": "56241",
+                "departement": "56",
+            }
+        },
+        {
+            "properties": {
+                "nom": "Région Bretagne (CC Leff Armor Communauté)",
+                "siren": "233500016",
+                "insee_commune_principale": "22158",
+                "departement": "22",
+            }
+        },
     ]
 }
 
 
 def resource(id, format="GTFS", title="Réseau", url=None, **kw):
-    return {"id": id, "format": format, "title": title, "type": "main",
-            "is_available": True, "updated": "2026-11-01",
-            "url": url or f"https://example.org/{id}.zip", **kw}
+    return {
+        "id": id,
+        "format": format,
+        "title": title,
+        "type": "main",
+        "is_available": True,
+        "updated": "2026-11-01",
+        "url": url or f"https://example.org/{id}.zip",
+        **kw,
+    }
 
 
 DATASETS = [
-    {   # owned by Rennes Métropole, covers its EPCI
-        "id": "d1", "slug": "star-rennes", "title": "Réseau STAR", "type": "public-transit",
+    {  # owned by Rennes Métropole, covers its EPCI
+        "id": "d1",
+        "slug": "star-rennes",
+        "title": "Réseau STAR",
+        "type": "public-transit",
         "legal_owners": [{"type": "aom", "siren": "243500139"}],
-        "covered_area": [{"type": "epci", "insee": "243500139", "nom": "Rennes Métropole"}],
+        "covered_area": [
+            {"type": "epci", "insee": "243500139", "nom": "Rennes Métropole"}
+        ],
         "resources": [
             resource(11, "GTFS", "STAR GTFS"),
             resource(12, "gtfs-rt", "STAR temps réel"),
             resource(13, "NeTEx", "STAR NeTEx", is_available=False),
         ],
     },
-    {   # owned by region Bretagne (insee, no siren), covers the region
-        "id": "d2", "slug": "breizhgo", "title": "BreizhGo", "type": "public-transit",
+    {  # owned by region Bretagne (insee, no siren), covers the region
+        "id": "d2",
+        "slug": "breizhgo",
+        "title": "BreizhGo",
+        "type": "public-transit",
         "legal_owners": [{"type": "region", "insee": "53", "name": "Bretagne"}],
         "covered_area": [{"type": "region", "insee": "53", "nom": "Bretagne"}],
         "resources": [resource(21, "GTFS", "BreizhGo cars")],
     },
-    {   # a commune of Bretagne, known only through its departement
-        "id": "d3", "slug": "vannes", "title": "Kicéo Vannes", "type": "public-transit",
+    {  # a commune of Bretagne, known only through its departement
+        "id": "d3",
+        "slug": "vannes",
+        "title": "Kicéo Vannes",
+        "type": "public-transit",
         "legal_owners": [],
         "covered_area": [{"type": "commune", "insee": "56260", "nom": "Vannes"}],
         "resources": [resource(31, "GTFS", "Kicéo")],
     },
-    {   # PACA, named with a typographic apostrophe
-        "id": "d4", "slug": "zou", "title": "ZOU", "type": "public-transit",
+    {  # PACA, named with a typographic apostrophe
+        "id": "d4",
+        "slug": "zou",
+        "title": "ZOU",
+        "type": "public-transit",
         "legal_owners": [],
-        "covered_area": [{"type": "departement", "insee": "13", "nom": "Bouches-du-Rhône"}],
+        "covered_area": [
+            {"type": "departement", "insee": "13", "nom": "Bouches-du-Rhône"}
+        ],
         "resources": [resource(41, "GTFS", "ZOU")],
     },
-    {   # national dataset
-        "id": "d5", "slug": "sncf", "title": "SNCF", "type": "public-transit",
+    {  # national dataset
+        "id": "d5",
+        "slug": "sncf",
+        "title": "SNCF",
+        "type": "public-transit",
         "legal_owners": [],
         "covered_area": [{"type": "pays", "insee": "FR", "nom": "France"}],
         "resources": [resource(51, "GTFS", "TER")],
     },
-    {   # other dataset type
-        "id": "d6", "slug": "velos-rennes", "title": "Vélos Rennes", "type": "bike-data",
+    {  # other dataset type
+        "id": "d6",
+        "slug": "velos-rennes",
+        "title": "Vélos Rennes",
+        "type": "bike-data",
         "legal_owners": [{"type": "aom", "siren": "243500139"}],
-        "covered_area": [{"type": "epci", "insee": "243500139", "nom": "Rennes Métropole"}],
+        "covered_area": [
+            {"type": "epci", "insee": "243500139", "nom": "Rennes Métropole"}
+        ],
         "resources": [resource(61, "gbfs", "Vélos GBFS")],
     },
 ]
@@ -138,8 +191,14 @@ def test_find_aom_ambiguous_name(api):
 # ------------------------------------------------------------------- regions
 @pytest.mark.parametrize(
     "key, code",
-    [("53", "53"), ("Bretagne", "53"), ("bretagne", "53"), ("Provence", "93"),
-     ("Provence-Alpes-Côte d’Azur", "93"), ("ile-de-france", "11")],
+    [
+        ("53", "53"),
+        ("Bretagne", "53"),
+        ("bretagne", "53"),
+        ("Provence", "93"),
+        ("Provence-Alpes-Côte d’Azur", "93"),
+        ("ile-de-france", "11"),
+    ],
 )
 def test_find_region(api, key, code):
     assert api.find_region(key) == code
@@ -153,8 +212,12 @@ def test_find_region_unknown(api):
 def test_dataset_regions(api):
     regions = {d["id"]: api._dataset_regions(d) for d in DATASETS}
     assert regions == {
-        "d1": {"53"}, "d2": {"53"}, "d3": {"53"},
-        "d4": {"93"}, "d5": set(), "d6": {"53"},
+        "d1": {"53"},
+        "d2": {"53"},
+        "d3": {"53"},
+        "d4": {"93"},
+        "d5": set(),
+        "d6": {"53"},
     }
 
 
@@ -208,8 +271,13 @@ def test_search_empty_has_columns(api):
 
 # ----------------------------------------------------------------- filenames
 def row(**kw):
-    base = {"dataset_slug": "star-rennes", "dataset_id": "d1", "resource_id": 11,
-            "format": "GTFS", "url": "https://example.org/feed"}
+    base = {
+        "dataset_slug": "star-rennes",
+        "dataset_id": "d1",
+        "resource_id": 11,
+        "format": "GTFS",
+        "url": "https://example.org/feed",
+    }
     return pd.Series({**base, **kw})
 
 
@@ -237,9 +305,7 @@ def server(tmp_path):
     root = tmp_path / "srv"
     root.mkdir()
     (root / "ok.zip").write_bytes(b"x" * 1_000_000)
-    handler = functools.partial(
-        http.server.SimpleHTTPRequestHandler, directory=root
-    )
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
     handler.log_message = lambda *a: None
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -249,8 +315,16 @@ def server(tmp_path):
 
 def resources(*urls):
     return pd.DataFrame(
-        [{"dataset_slug": "ds", "dataset_id": "d", "resource_id": i,
-          "format": "GTFS", "url": u} for i, u in enumerate(urls)]
+        [
+            {
+                "dataset_slug": "ds",
+                "dataset_id": "d",
+                "resource_id": i,
+                "format": "GTFS",
+                "url": u,
+            }
+            for i, u in enumerate(urls)
+        ]
     )
 
 
@@ -300,7 +374,9 @@ def test_download_resources_and_criteria(tmp_path):
 
 def test_download_inside_running_loop(server, tmp_path):
     async def main():  # as in Jupyter: a loop is already running
-        return TransportDataGouv().download(tmp_path, resources=resources(f"{server}/ok.zip"))
+        return TransportDataGouv().download(
+            tmp_path, resources=resources(f"{server}/ok.zip")
+        )
 
     assert len(asyncio.run(main())) == 1
 

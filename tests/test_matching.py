@@ -19,7 +19,9 @@ def convert(tmp_path, name, seed, **overrides):
     """Convert the test feed (with file overrides) to parquet in tmp_path/name."""
     feed = write_feed(tmp_path / f"{name}_gtfs", **overrides)
     out = tmp_path / name
-    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed).to_parquet(out)
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed).to_parquet(
+        out
+    )
     return out
 
 
@@ -49,14 +51,17 @@ def test_same_feed_with_other_ids_matches_everything(tmp_path):
 
     assert len(stops) == 8
     lid, rid = stop_ids(left), stop_ids(right)
-    assert all(lid[a] == rid[b] for a, b in zip(stops.stop_gid_left, stops.stop_gid_right))
+    assert all(
+        lid[a] == rid[b] for a, b in zip(stops.stop_gid_left, stops.stop_gid_right)
+    )
     assert (stops["distance"] == 0).all()
 
     assert len(routes) == 2
     assert (routes["jaccard"] == 1).all() and routes["same_name"].all()
     lname, rname = route_names(left), route_names(right)
     assert all(
-        lname[a] == rname[b] for a, b in zip(routes.route_gid_left, routes.route_gid_right)
+        lname[a] == rname[b]
+        for a, b in zip(routes.route_gid_left, routes.route_gid_right)
     )
 
 
@@ -72,7 +77,9 @@ def test_stops_with_same_name_and_place_are_told_apart_by_stop_id(tmp_path):
     _, matches, _ = match_all(left, right)
 
     lid, rid = stop_ids(left), stop_ids(right)
-    pairs = {lid[a]: rid[b] for a, b in zip(matches.stop_gid_left, matches.stop_gid_right)}
+    pairs = {
+        lid[a]: rid[b] for a, b in zip(matches.stop_gid_left, matches.stop_gid_right)
+    }
     assert pairs["S1"] == "S1" and pairs["S1b"] == "S1b"
     assert len(matches) == 9
 
@@ -100,16 +107,24 @@ def test_renamed_route_is_matched_by_its_stops(tmp_path):
 def test_agency_with_smaller_area_still_matches(tmp_path):
     # without route B, the agency only serves S1-S4, on one latitude: its box
     # has zero area and lies inside the previous box
-    trips = "\n".join(
-        line for line in FILES["trips.txt"].splitlines() if not line.startswith("RB,")
-    ) + "\n"
+    trips = (
+        "\n".join(
+            line
+            for line in FILES["trips.txt"].splitlines()
+            if not line.startswith("RB,")
+        )
+        + "\n"
+    )
     left = convert(tmp_path, "a", 1)
     right = convert(tmp_path, "b", 2, **{"trips.txt": trips})
     agencies, stops, routes = match_all(left, right)
 
     assert len(agencies) == 1
     assert agencies["overlap"].iloc[0] == 1
-    assert (agencies["n_routes_left"].iloc[0], agencies["n_routes_right"].iloc[0]) == (2, 1)
+    assert (agencies["n_routes_left"].iloc[0], agencies["n_routes_right"].iloc[0]) == (
+        2,
+        1,
+    )
     assert len(stops) == 4
     assert len(routes) == 1
 

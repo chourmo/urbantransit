@@ -39,7 +39,9 @@ def upgrade_sequence(df: pd.DataFrame) -> pd.DataFrame:
     if not last.any():
         return df
     df = df.copy()
-    previous = seq.where(~last).astype("float64").groupby(df["line_gid"]).transform("max")
+    previous = (
+        seq.where(~last).astype("float64").groupby(df["line_gid"]).transform("max")
+    )
     new = previous[last].fillna(-1) + 1
     df.loc[last, "stop_sequence"] = new.astype("int64").to_numpy()
     df["stop_sequence"] = df["stop_sequence"].astype(seq.dtype)
@@ -115,7 +117,7 @@ class Lines:
             data = self.data
 
         file_path = path / self.FILE
-        data =add_metadata(data, self.year, self.week)
+        data = add_metadata(data, self.year, self.week)
         data.to_parquet(file_path, index=False)
 
     def drop_on_demand(self) -> "Lines":

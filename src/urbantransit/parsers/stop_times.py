@@ -16,10 +16,10 @@ from .stop_times_schema import (
 class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
     """Class to parse GTFS StopTimes.txt file"""
 
-    filename: str = 'stop_times.txt'
+    filename: str = "stop_times.txt"
     is_required: bool = True
     unique_id: str | None = None
-    file_type = 'csv'
+    file_type = "csv"
     spec = STOP_TIMES_SPEC
     defaults = STOP_TIMES_DEFAULTS
     boolean_cols = STOP_TIMES_BOOLEAN_COLS
@@ -29,9 +29,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
     # "raise" or "warn" when times go backwards along a trip (see validate)
     time_order: str = "raise"
 
-    def set_sequence_id(
-        self, id: str = 'trip_id', name: str = 'seq_id'
-    ) -> None:
+    def set_sequence_id(self, id: str = "trip_id", name: str = "seq_id") -> None:
         """Sort stop_times by trip and stop_sequence, and number each trip.
 
         Rows may be in any order in the file: rows of a trip are grouped and
@@ -42,17 +40,19 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         """
         df = self.data
         position = pd.Series(range(len(df)), index=df.index)
-        first_row = position.groupby(df[id]).transform('min')
+        first_row = position.groupby(df[id]).transform("min")
         order = pd.DataFrame(
-            {'_first': first_row.to_numpy(), '_seq': df['stop_sequence'].to_numpy()}
+            {"_first": first_row.to_numpy(), "_seq": df["stop_sequence"].to_numpy()}
         )
-        order = order.sort_values(['_first', '_seq'], kind='stable').index
+        order = order.sort_values(["_first", "_seq"], kind="stable").index
         if not (order == range(len(df))).all():
-            transitlog.info(f'{self.base_name} : Sort stop_times by trip and stop_sequence')
+            transitlog.info(
+                f"{self.base_name} : Sort stop_times by trip and stop_sequence"
+            )
             df = df.iloc[order]
 
         new_trip = (df[id] != df[id].shift(1)).fillna(False)
-        df[name] = new_trip.astype('uint32[pyarrow]').cumsum()
+        df[name] = new_trip.astype("uint32[pyarrow]").cumsum()
         self.data = df
         return None
 
@@ -60,25 +60,25 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         """Filter stop_times to keep only specified trip_ids"""
         df = self.data
         unique_trip_ids = trip_ids.unique()
-        df = df.loc[df['trip_id'].isin(unique_trip_ids)]
+        df = df.loc[df["trip_id"].isin(unique_trip_ids)]
 
         if len(df) == 0:
             raise ValueError(
-                f'{self.base_name} /No stop_times found for specified trip_ids'
+                f"{self.base_name} /No stop_times found for specified trip_ids"
             )
 
         self.data = df
 
     def fill_missing_times(self) -> None:
         """Fill missing departure or arrival times - NOT IMPLEMENTED"""
-        raise NotImplementedError('fill_missing_times method is not implemented')
+        raise NotImplementedError("fill_missing_times method is not implemented")
 
-    def drop_single_sequence(self, sequence_id: str = 'seq_id') -> None:
+    def drop_single_sequence(self, sequence_id: str = "seq_id") -> None:
         """Drop sequences with only one stop_sequence"""
 
         if sequence_id not in self.data.columns:
             raise ValueError(
-                f'{self.base_name} : {sequence_id} column not found in stop_times'
+                f"{self.base_name} : {sequence_id} column not found in stop_times"
             )
 
         df = self.data
@@ -89,35 +89,37 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         errors = len(sequence)
         if errors == 0:
             return None
-        transitlog.info(
-            f'{self.base_name} : {errors} sequences with 1 stop removed'
-        )
+        transitlog.info(f"{self.base_name} : {errors} sequences with 1 stop removed")
         self.data = df.loc[~df[sequence_id].isin(sequence.index)]
         return None
 
     def drop_invalid_shapedist(self) -> None:
         """Replace shape_dist_traveled by na if non increasing values"""
 
-        if 'shape_dist_traveled' not in self.data:
+        if "shape_dist_traveled" not in self.data:
             return None
 
         df = self.data
 
-        same_seq = df['stop_sequence'] < df['stop_sequence'].shift(-1)
+        same_seq = df["stop_sequence"] < df["stop_sequence"].shift(-1)
 
         errors = (
-            (df.shape_dist_traveled.notna())
-            & (same_seq)
-            & (df.shape_dist_traveled >= df.shape_dist_traveled.shift(-1))
-        ).fillna(False).astype(bool)
+            (
+                (df.shape_dist_traveled.notna())
+                & (same_seq)
+                & (df.shape_dist_traveled >= df.shape_dist_traveled.shift(-1))
+            )
+            .fillna(False)
+            .astype(bool)
+        )
 
         err = int(errors.sum())
         if err == 0:
             return None
         transitlog.info(
-            f'{self.base_name} : {err} stop_times shape_dist are not increasing'
+            f"{self.base_name} : {err} stop_times shape_dist are not increasing"
         )
-        df.loc[errors, 'shape_dist_traveled'] = pd.NA
+        df.loc[errors, "shape_dist_traveled"] = pd.NA
 
         self.data = df
         return None
@@ -129,12 +131,12 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         ref_length = len(df)
         # the last row has no next row: comparisons give NA, which must not
         # drop it
-        same_stop = (df['stop_id'] == df['stop_id'].shift(-1)).fillna(False)
-        same_seq = (df['stop_sequence'] < df['stop_sequence'].shift(-1)).fillna(False)
+        same_stop = (df["stop_id"] == df["stop_id"].shift(-1)).fillna(False)
+        same_seq = (df["stop_sequence"] < df["stop_sequence"].shift(-1)).fillna(False)
         df = df.loc[~(same_stop & same_seq).astype(bool)].copy()
         if len(df) != ref_length:
             transitlog.info(
-                f'{self.base_name} : {ref_length - len(df)} identical consecutive stop_id dropped'
+                f"{self.base_name} : {ref_length - len(df)} identical consecutive stop_id dropped"
             )
 
         self.data = df
@@ -197,11 +199,15 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
             order = np.lexsort((sequence, trip_codes))
 
         def seconds(field: str) -> np.ndarray:
-            values = self._seconds(data[field]).to_numpy(dtype="float64", na_value=np.nan)
+            values = self._seconds(data[field]).to_numpy(
+                dtype="float64", na_value=np.nan
+            )
             return values[order]
 
         # known times in trip order, arrival then departure of each stop
-        times = np.column_stack((seconds("arrival_time"), seconds("departure_time"))).ravel()
+        times = np.column_stack(
+            (seconds("arrival_time"), seconds("departure_time"))
+        ).ravel()
         trips = np.repeat(trip_codes[order], 2)
         known = ~np.isnan(times)
         times, trips = times[known], trips[known]

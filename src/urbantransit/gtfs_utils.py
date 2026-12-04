@@ -57,7 +57,9 @@ def clean_gtfs_folder(path: Path) -> pd.DataFrame:
             cal = parser.get_calendar()
             if cal is not None and cal.has_inverted_start_end_dates():
                 cal.fix_start_end_dates()
-                transitlog.info(f"File {filepath.name} has inverted start and end dates")
+                transitlog.info(
+                    f"File {filepath.name} has inverted start and end dates"
+                )
                 to_clean["calendar.txt"] = cal
 
             if len(to_clean) > 0:
@@ -233,7 +235,8 @@ def _box_overlap(pairs: pd.DataFrame) -> np.ndarray:
     ).clip(lower=0)
     inter = (w * h).to_numpy()
     area_l = (
-        (pairs["xmax_left"] - pairs["xmin_left"]) * (pairs["ymax_left"] - pairs["ymin_left"])
+        (pairs["xmax_left"] - pairs["xmin_left"])
+        * (pairs["ymax_left"] - pairs["ymin_left"])
     ).to_numpy()
     area_r = (
         (pairs["xmax_right"] - pairs["xmin_right"])
@@ -298,7 +301,9 @@ def match_agency_gids(
         Columns agency_gid_left, agency_gid_right, overlap, n_routes_left,
         n_routes_right.
     """
-    left = _agency_table(Agencies.from_parquet(left_dir, year, week)).add_suffix("_left")
+    left = _agency_table(Agencies.from_parquet(left_dir, year, week)).add_suffix(
+        "_left"
+    )
     right = _agency_table(Agencies.from_parquet(right_dir, year, week)).add_suffix(
         "_right"
     )
@@ -580,9 +585,9 @@ def match_route_gids(
     )
     pairs = pairs[pairs["jaccard"] >= min_jaccard]
 
-    pairs = pairs.merge(
-        routes_left.add_suffix("_left"), on="route_gid_left"
-    ).merge(routes_right.add_suffix("_right"), on="route_gid_right")
+    pairs = pairs.merge(routes_left.add_suffix("_left"), on="route_gid_left").merge(
+        routes_right.add_suffix("_right"), on="route_gid_right"
+    )
     pairs["same_name"] = pairs["name_left"] == pairs["name_right"]
     pairs["same_type"] = pairs["route_type_left"] == pairs["route_type_right"]
 

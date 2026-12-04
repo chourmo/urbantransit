@@ -29,7 +29,9 @@ def test_boolean_columns(feed_dir):
 
 
 def test_invalid_boolean_value_fails_validation(tmp_path):
-    stops = FILES["stops.txt"].replace("S1,One,43.3000,5.3700,1", "S1,One,43.3000,5.3700,5")
+    stops = FILES["stops.txt"].replace(
+        "S1,One,43.3000,5.3700,1", "S1,One,43.3000,5.3700,5"
+    )
     parser = GTFSParser(write_feed(tmp_path / "f", **{"stops.txt": stops}))
     with pytest.raises(ValueError, match="wheelchair_boarding"):
         parser.get_stops().validate()
@@ -44,13 +46,17 @@ def test_duplicate_ids_are_rejected(tmp_path):
 
 def test_defaults_for_missing_columns():
     trips = GTFSTripsParser(
-        pd.DataFrame({"route_id": ["r", "r"], "service_id": ["s", "s"], "trip_id": ["t1", "t2"]})
+        pd.DataFrame(
+            {"route_id": ["r", "r"], "service_id": ["s", "s"], "trip_id": ["t1", "t2"]}
+        )
     ).data
     assert len(trips) == 2
     # default 0 is the "unknown" value of a boolean column
     assert trips["wheelchair_accessible"].isna().all()
     agency = GTFSAgencyParser(
-        pd.DataFrame({"agency_name": ["a"], "agency_url": ["u"], "agency_timezone": ["t"]})
+        pd.DataFrame(
+            {"agency_name": ["a"], "agency_url": ["u"], "agency_timezone": ["t"]}
+        )
     ).data
     assert agency["agency_id"].tolist() == ["1"]
 
@@ -111,7 +117,12 @@ def test_update_zip_uses_deflate(feed_zip):
 def test_clean_gtfs_folder(feed_zip):
     stats = clean_gtfs_folder(feed_zip.parent)
     row = stats.loc[stats["file"] == "feed"].iloc[0]
-    assert (row["year"], row["week"], row["days_of_week"], row["trips"]) == (2026, 10, 7, 5)
+    assert (row["year"], row["week"], row["days_of_week"], row["trips"]) == (
+        2026,
+        10,
+        7,
+        5,
+    )
 
 
 def test_clean_fixes_inverted_dates(tmp_path):

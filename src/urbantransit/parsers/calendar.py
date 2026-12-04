@@ -10,23 +10,34 @@ from .calendar_schema import CALENDAR_BOOLEAN_COLS, CALENDAR_DEFAULTS, CALENDAR_
 class GTFSCalendarParser(_ConfiguredGTFSFileParser):
     """Class to parse GTFS Calendar.txt file"""
 
-    filename: str = 'calendar.txt'
+    filename: str = "calendar.txt"
     is_required: bool = False
-    unique_id: str | None = 'service_id'
-    file_type = 'csv'
+    unique_id: str | None = "service_id"
+    file_type = "csv"
     spec = CALENDAR_SPEC
     defaults = CALENDAR_DEFAULTS
     boolean_cols = CALENDAR_BOOLEAN_COLS
-    required_fields = ("service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "start_date", "end_date")
+    required_fields = (
+        "service_id",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "start_date",
+        "end_date",
+    )
 
     WEEKDAYS = [
-        'monday',
-        'tuesday',
-        'wednesday',
-        'thursday',
-        'friday',
-        'saturday',
-        'sunday',
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
     ]
 
     def expand(self) -> pd.Series:
@@ -35,40 +46,40 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
 
         # dt pandas functions are slow with pyarrow data, use pa.compute
         days = pa.compute.days_between(
-            pa.array(calendar['start_date']), pa.array(calendar['end_date'])
+            pa.array(calendar["start_date"]), pa.array(calendar["end_date"])
         )
         days = pa.compute.add(days, 1)
-        calendar['days'] = pd.Series(days, index=calendar.index)
+        calendar["days"] = pd.Series(days, index=calendar.index)
 
         # duplicate each row by the number of days
-        calendar['_shift'] = calendar['days'].apply(lambda x: range(x))
-        calendar = calendar.explode('_shift')
+        calendar["_shift"] = calendar["days"].apply(lambda x: range(x))
+        calendar = calendar.explode("_shift")
 
         # shift date
-        shifted = pa.array(calendar['start_date']).cast(pa.int64())
+        shifted = pa.array(calendar["start_date"]).cast(pa.int64())
         shifted = pa.compute.add(
             shifted,
             pa.array(
-                pa.compute.multiply(24 * 3600, pa.array(calendar['_shift'])),
+                pa.compute.multiply(24 * 3600, pa.array(calendar["_shift"])),
                 type=pa.int64(),
             ),
         )
-        shifted = shifted.cast(pa.timestamp(unit='s'))
+        shifted = shifted.cast(pa.timestamp(unit="s"))
 
-        calendar['date'] = pd.Series(
-            shifted, index=calendar.index, dtype=pd.ArrowDtype(pa.timestamp(unit='s'))
+        calendar["date"] = pd.Series(
+            shifted, index=calendar.index, dtype=pd.ArrowDtype(pa.timestamp(unit="s"))
         )
 
-        calendar = calendar.drop(columns=['_shift', 'start_date', 'end_date', 'days'])
+        calendar = calendar.drop(columns=["_shift", "start_date", "end_date", "days"])
 
-        calendar['_dayofweek'] = calendar['date'].dt.dayofweek
+        calendar["_dayofweek"] = calendar["date"].dt.dayofweek
         day_map = {num: day for num, day in zip(range(7), self.WEEKDAYS)}
-        calendar['_dayofweek'] = calendar['_dayofweek'].map(day_map)
+        calendar["_dayofweek"] = calendar["_dayofweek"].map(day_map)
 
         mask = pd.Series(False, index=calendar.index)
         for day in self.WEEKDAYS:
-            mask = mask | ((calendar['_dayofweek'] == day) & (calendar[day]))
-        calendar = calendar.loc[mask, ['service_id', 'date']]
+            mask = mask | ((calendar["_dayofweek"] == day) & (calendar[day]))
+        calendar = calendar.loc[mask, ["service_id", "date"]]
 
         transitlog.info(
             f"{self.base_name} : Calendar from {calendar['date'].dt.date.min()} to {calendar['date'].dt.date.max()}"
@@ -82,7 +93,7 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
         if df is None:
             return False
 
-        mask = df['start_date'] > df['end_date']
+        mask = df["start_date"] > df["end_date"]
         return mask.any()
 
     def fix_start_end_dates(self) -> pd.DataFrame | None:
@@ -94,13 +105,13 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
         df = self.data.copy()
 
         # invert start and end date if inverted
-        mask = df['start_date'] > df['end_date']
+        mask = df["start_date"] > df["end_date"]
         if not mask.any():
             return None
 
-        temp = df.loc[mask, 'start_date'].copy()
-        df.loc[mask, 'start_date'] = df['end_date']
-        df.loc[mask, 'end_date'] = temp
+        temp = df.loc[mask, "start_date"].copy()
+        df.loc[mask, "start_date"] = df["end_date"]
+        df.loc[mask, "end_date"] = temp
         self.data = df
 
         return None

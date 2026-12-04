@@ -40,7 +40,9 @@ def test_filter_box_keeps_routes_crossing_the_window(transit_dir):
 def test_filter_time(transit_dir):
     transit = Transit.from_directory(transit_dir)
     transit.filter_time(DayTime("monday", 8, 20), DayTime("monday", 8, 50))
-    departures = np.concatenate([np.asarray(d) for d in transit.lines.data["departure"]])
+    departures = np.concatenate(
+        [np.asarray(d) for d in transit.lines.data["departure"]]
+    )
     assert len(departures) > 0
     assert departures.min() >= 8 * 3600 and departures.max() <= 8 * 3600 + 50 * 60
 
@@ -126,7 +128,9 @@ def test_transfer_at_second_stop_of_a_line(tmp_path):
         .replace("B4,B End,43.3100,5.3800", "B4,B End,43.3100,5.3750")
     )
     feed = write_feed(tmp_path / "feed", **{"stops.txt": stops})
-    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(tmp_path / "pq")
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
     transit = projected(tmp_path / "pq")
     transit.add_transfers(60, 900, 50.0)
     lines = transit.lines.data.drop_duplicates("line_gid").set_index("line_gid")
@@ -151,7 +155,9 @@ def test_transfer_to_second_to_last_stop(tmp_path):
         .replace("B3,B North,43.3050,5.3800", "B3,B North,43.3001,5.3801")
     )
     feed = write_feed(tmp_path / "feed", **{"stops.txt": stops})
-    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(tmp_path / "pq")
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
     transit = projected(tmp_path / "pq")
     transit.add_transfers(60, 900, 50.0)
     lines = transit.lines.data.drop_duplicates("line_gid").set_index("line_gid")
@@ -170,7 +176,10 @@ def test_old_lines_numbering_is_upgraded(transit_dir):
     transit = Transit.from_directory(transit_dir)
     data = transit.lines.data
     old = data.copy()
-    last = data.groupby("line_gid")["stop_sequence"].transform("max") == data["stop_sequence"]
+    last = (
+        data.groupby("line_gid")["stop_sequence"].transform("max")
+        == data["stop_sequence"]
+    )
     old.loc[last, "stop_sequence"] = LAST_STOP
     upgraded = upgrade_sequence(old)
     assert upgraded["stop_sequence"].tolist() == data["stop_sequence"].tolist()
@@ -215,7 +224,11 @@ def test_shortest_distance_far_from_network(transit_dir):
     transit.add_transfers(60, 900, 50.0)
     s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
     results = transit.graph().shortest_distance(
-        s1.x + 50_000, s1.y, DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100
+        s1.x + 50_000,
+        s1.y,
+        DayTime("tuesday", 7, 55),
+        max_travel=1800,
+        start_distance=100,
     )
     assert len(results) == 0
     assert {"transfers", "stop_gid", "time"} <= set(results.columns)

@@ -9,10 +9,10 @@ from .transfers_schema import (
 class GTFSTransfersParser(_ConfiguredGTFSFileParser):
     """Class to parse GTFS Transfers.txt file"""
 
-    filename: str = 'transfers.txt'
+    filename: str = "transfers.txt"
     is_required: bool = False
     unique_id: str | None = None
-    file_type = 'csv'
+    file_type = "csv"
     spec = TRANSFERS_SPEC
     defaults = TRANSFERS_DEFAULTS
     boolean_cols = TRANSFERS_BOOLEAN_COLS

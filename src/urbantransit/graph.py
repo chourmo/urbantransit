@@ -120,7 +120,9 @@ class TransitGraph:
         index = pd.MultiIndex.from_arrays([[], []], names=["line_gid", "stop_sequence"])
         cols = ["transfers", "stop_gid", "stop_name", "route_gid", "agency_gid", "time"]
         df = pd.DataFrame({c: [] for c in cols}, index=index)
-        return gpd.GeoDataFrame(df, geometry=gpd.GeoSeries([], crs=self.crs, index=index))
+        return gpd.GeoDataFrame(
+            df, geometry=gpd.GeoSeries([], crs=self.crs, index=index)
+        )
 
     def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
         """convert results to dataframe with line_gid and stop_sequence index, transfer, time and geometry columns"""
