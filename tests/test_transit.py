@@ -265,3 +265,17 @@ def test_drop_by_time_matches_a_brute_force_check():
             pairs, arrivals, departures, max_wait, chunk_size=chunk_size
         )
         assert list(pairs.index.isin(kept.index)) == expected
+
+
+def test_later_round_can_reach_a_node_on_an_earlier_trip():
+    from urbantransit.graph import TransitGraph
+
+    graph = TransitGraph(lines=None, transfers=None, crs="EPSG:2154")
+    # node reached in round 0 on trip 5
+    graph.search_results = {("L", 2): (5, 0)}
+    # a later round on trip 3 arrives earlier: the node must be visited again
+    assert not graph.is_node_in_path("L", 2, 3)
+    # same or later trip: nothing to gain
+    assert graph.is_node_in_path("L", 2, 5)
+    assert graph.is_node_in_path("L", 2, 7)
+    assert not graph.is_node_in_path("L", 3, 7)

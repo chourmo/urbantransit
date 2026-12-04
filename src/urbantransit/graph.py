@@ -170,17 +170,16 @@ class TransitGraph:
 
         return (line_gid, stop_sequence), target_pos
 
-    def is_node_in_path(self, line_gid, index, timepoint, transfer_round):
-        """return True if node is already in path with better or equal timepoint"""
+    def is_node_in_path(self, line_gid, index, timepoint):
+        """return True if node is already reached with an earlier or equal trip
+        (timepoint), in this round or an earlier one.
+
+        As in trip-based routing (Witt), a later round only needs to visit a
+        node again on an earlier trip: it then arrives earlier, with more
+        transfers."""
 
         value = self.search_results.get((line_gid, index), None)
-        if value is None:
-            return False
-
-        prev_tpoint, prev_round = value
-        if prev_round < transfer_round:
-            return True
-        return (prev_round == transfer_round) and (prev_tpoint <= timepoint)
+        return value is not None and value[0] <= timepoint
 
     def parse_line(self, line, transfer_round, end_time):
         """Visit lines and create a list of transfers to visit next"""
@@ -197,7 +196,7 @@ class TransitGraph:
 
         for index in stop_sequences:
             # node is already traversed
-            if self.is_node_in_path(line_id, index, timepoint, transfer_round):
+            if self.is_node_in_path(line_id, index, timepoint):
                 break
 
             # add this node to results
