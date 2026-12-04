@@ -93,7 +93,9 @@ class TransitGraph:
         self, x: float, y: float, start: DayTime, distance: int, speed: float
     ) -> list:
         """Find source nodes and timepoints for a starting point
-        returns a list of tuples (node id, timepoint)"""
+        returns a list of tuples (node id, timepoint).
+
+        speed is in CRS units (metres) per second."""
 
         P = shapely.Point(x, y)
         ids = self.nodes.sindex.query(P, predicate="dwithin", distance=distance)
@@ -233,7 +235,7 @@ class TransitGraph:
         start: DayTime,
         max_travel: int,
         start_distance: int,
-        speed: float = 4.0,
+        speed: float = 1.1,
         max_transfers: int = 4,
     ) -> gpd.GeoDataFrame:
         """Compute the shortest reachable path from a start point.
@@ -250,8 +252,10 @@ class TransitGraph:
             Maximum trip duration in seconds from the start time.
         start_distance : int
             Maximum walking distance from the origin point to reach the network.
-        speed : float, default=4.0
-            Walking speed used to translate the walking distance into time.
+        speed : float, default=1.1
+            Walking speed in metres per second (CRS units per second), used to
+            turn the walking distance to the first stops into time. The default
+            is about 4 km/h.
         max_transfers : int, default=4
             Maximum number of transfers allowed during the journey.
 
