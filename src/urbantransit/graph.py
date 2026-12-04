@@ -83,6 +83,15 @@ class TransitGraph:
         self.transferred = {}  # node: lowest timepoint whose transfers are known
         self._pending_nodes = []  # nodes reached in this round with transfers
         self._pending_arrivals = []
+        # path tracking (shortest_path): scan (timepoint, boarding node) of the
+        # pending nodes, and the source of each boarding:
+        # (round, node, timepoint) -> (arrival node, its timepoint, its boarding)
+        self._track = False
+        self._pending_scans = []
+        self.boarding_sources = {}
+        # lazily built for path legs
+        self._arc_geometries = None
+        self._arc_info = None
 
     # ----------------------------------------------------------------
     # data built once
@@ -261,7 +270,7 @@ class TransitGraph:
 
         node = np.fromiter(self.search_results.keys(), dtype="int64")
         values = np.array(list(self.search_results.values()), dtype="int64")
-        values = values.reshape(-1, 2)
+        values = values.reshape(-1, 3)
         timepoint, transfers = values[:, 0], values[:, 1]
 
         pos = self._time_start[node] + timepoint
@@ -317,6 +326,7 @@ class TransitGraph:
 
         results = self.search_results
         transferred = self.transferred
+        track = self._track
         arrivals = self.arrivals
         time_start = self.time_start
         edge_count = self.edge_count
@@ -331,7 +341,7 @@ class TransitGraph:
             value = results.get(node)
             reached = value is not None and value[0] <= timepoint
             if not reached:
-                results[node] = (timepoint, transfer_round)
+                results[node] = (timepoint, transfer_round, start)
 
             # no transfer from the boarding node, to use at least one arc on a
             # line. A node can be reached first as a boarding node: its
@@ -342,24 +352,31 @@ class TransitGraph:
                     transferred[node] = timepoint
                     self._pending_nodes.append(node)
                     self._pending_arrivals.append(arrival)
+                    if track:
+                        self._pending_scans.append((timepoint, start))
 
             # the rest of the line was scanned with an earlier or equal trip
             if reached:
                 break
 
-    def round_transfers(self, end_time: int) -> list:
+    def round_transfers(self, end_time: int, next_round: int = 1) -> list:
         """Boardings of the next round: for all transfers of the nodes reached
         in this round, the first departure of the target node at or after the
         arrival + transfer time, if it is before end_time. Keeps the earliest
-        trip of each target node."""
+        trip of each target node. When tracking paths, records the source of
+        each boarding in boarding_sources, for round next_round."""
 
         node = np.array(self._pending_nodes, dtype="int64")
         arrival = np.array(self._pending_arrivals, dtype="int64")
+        scans = np.array(self._pending_scans, dtype="int64").reshape(-1, 2)
         self._pending_nodes, self._pending_arrivals = [], []
+        self._pending_scans = []
 
         # transfer times are at least min_transfer
         keep = arrival + self.transfers.min_transfer <= end_time
         node, arrival = node[keep], arrival[keep]
+        if self._track:
+            scans = scans[keep]
         if len(node) == 0:
             return []
 
@@ -372,7 +389,28 @@ class TransitGraph:
         departure = self.departure_keys[found] - target * self.step
         ok = (found < self.time_end[target]) & (departure <= end_time)
         timepoint = found - self._time_start[target]
+        if self._track:
+            source = np.repeat(np.arange(len(node)), count)[ok]
+            self._record_sources(
+                next_round, target[ok], timepoint[ok], node[source], scans[source]
+            )
         return self.earliest_boardings(target[ok], timepoint[ok])
+
+    def _record_sources(self, next_round, target, timepoint, source, scans):
+        """Source of the earliest trip of each boarding node: the arrival node,
+        and the timepoint and boarding node of its scan"""
+        if not len(target):
+            return
+        key = (target.astype("int64") << 32) | timepoint.astype("int64")
+        order = np.argsort(key, kind="stable")
+        sorted_target = target[order]
+        first = order[np.r_[True, sorted_target[1:] != sorted_target[:-1]]]
+        for i in first.tolist():
+            self.boarding_sources[(next_round, int(target[i]), int(timepoint[i]))] = (
+                int(source[i]),
+                int(scans[i, 0]),
+                int(scans[i, 1]),
+            )
 
     @staticmethod
     def earliest_boardings(node: np.ndarray, timepoint: np.ndarray) -> list:
@@ -393,8 +431,9 @@ class TransitGraph:
             if t == max_transfers:
                 # transfers of the last round are not used
                 self._pending_nodes, self._pending_arrivals = [], []
+                self._pending_scans = []
                 break
-            sources = self.round_transfers(end_time)
+            sources = self.round_transfers(end_time, t + 1)
             transitlog.info(f"transfer round {t} : {len(sources)} transfers")
 
     def shortest_distance(
@@ -482,6 +521,266 @@ class TransitGraph:
         self._shortest_distance(sources, max_transfers, end_time)
         node, transfers, time = self.reached_nodes(end_time)
         return node, transfers, time - start.to_seconds()
+
+    # ----------------------------------------------------------------
+    # paths
+
+    # columns of a path, with their dtypes
+    PATH_COLUMNS = {
+        "mode": "string[pyarrow]",
+        "from_stop_gid": "uint64[pyarrow]",
+        "from_stop_name": "string[pyarrow]",
+        "to_stop_gid": "uint64[pyarrow]",
+        "to_stop_name": "string[pyarrow]",
+        "line_gid": "uint64[pyarrow]",
+        "route_gid": "uint64[pyarrow]",
+        "route_name": "string[pyarrow]",
+        "route_type": "uint16[pyarrow]",
+        "headsign": "string[pyarrow]",
+        "departure": "int64[pyarrow]",
+        "arrival": "int64[pyarrow]",
+        "wait": "int64[pyarrow]",
+        "distance": "double[pyarrow]",
+    }
+
+    def shortest_path(
+        self,
+        x: float,
+        y: float,
+        start: DayTime,
+        max_travel: int,
+        start_distance: int,
+        to_x: float,
+        to_y: float,
+        end_distance: int | None = None,
+        speed: float = WALK_SPEED,
+        max_transfers: int = 4,
+    ) -> gpd.GeoDataFrame:
+        """Fastest path from a start point to a destination point: walk to a
+        first stop, rides on lines, transfers, and walk to the destination.
+
+        Parameters
+        ----------
+        x, y : float
+            Departure point, in the graph CRS.
+        start : DayTime
+            Departure time.
+        max_travel : int
+            Maximum trip duration in seconds, walks included.
+        start_distance : int
+            Maximum walking distance from the departure point to a first stop.
+        to_x, to_y : float
+            Destination point, in the graph CRS.
+        end_distance : int | None, optional
+            Maximum walking distance from the last stop to the destination,
+            start_distance if None.
+        speed : float, default=1.1
+            Walking speed in metres (CRS units) per second, for the first and
+            last walks. Transfers use the speed given to add_transfers.
+        max_transfers : int, default=4
+            Maximum number of transfers.
+
+        Returns
+        -------
+        geopandas.GeoDataFrame
+            One row per leg, in order, with its mode (walk, ride or transfer),
+            stops, line and route of rides, departure and arrival in seconds
+            from start, wait before a ride, walking distance and geometry.
+            Empty if the destination can not be reached within max_travel.
+
+        Notes
+        -----
+        The path is the earliest arrival at the destination, with the fewest
+        transfers among equal arrivals. It ends at a stop reached on a line:
+        a stop only reached by a transfer walk is not a last stop. A
+        destination closer to walk to than any path is not detected.
+        """
+
+        self.prepare()
+        end_distance = start_distance if end_distance is None else end_distance
+        end_time = start.to_seconds() + max_travel
+
+        sources = self.sources(x, y, start, start_distance, speed)
+        if not sources:
+            return self.empty_path()
+
+        self.search_results, self.transferred = {}, {}
+        self.boarding_sources = {}
+        self._track = True
+        try:
+            self._shortest_distance(sources, max_transfers, end_time)
+        finally:
+            self._track = False
+            self._pending_scans = []
+        results, self.search_results = self.search_results, {}
+
+        best = self._path_end(results, to_x, to_y, end_distance, speed, end_time)
+        if best is None:
+            return self.empty_path()
+        rides = self._path_rides(results, best)
+        legs = self._path_legs(rides, (x, y), (to_x, to_y), start, speed)
+        self.boarding_sources = {}
+        return legs
+
+    def empty_path(self) -> gpd.GeoDataFrame:
+        """Path without any leg, with the usual columns"""
+        return self._legs_frame([])
+
+    def _path_end(self, results, to_x, to_y, distance, speed, end_time):
+        """Last node of the fastest path: the node reached on a line with the
+        earliest arrival plus walk to the destination, then the fewest
+        transfers. None if none is within distance and end_time."""
+        point = shapely.Point(to_x, to_y)
+        ids = self.nodes.sindex.query(point, predicate="dwithin", distance=distance)
+        best = None
+        for node in ids.tolist():
+            value = results.get(node)
+            # a boarding node is not reached on a line
+            if value is None or value[2] == node:
+                continue
+            timepoint, transfer_round, _ = value
+            arrival = self.arrivals[self.time_start[node] + timepoint]
+            walk = self.nodes.geometry.iloc[node].distance(point) / speed
+            total = arrival + int(np.ceil(walk))
+            if total <= end_time and (
+                best is None or (total, transfer_round) < best[0]
+            ):
+                best = ((total, transfer_round), node)
+        return None if best is None else best[1]
+
+    def _path_rides(self, results, node) -> list:
+        """Rides (boarding node, alighting node, timepoint) of the path to an
+        alighting node, from the first one"""
+        timepoint, transfer_round, boarding = results[node]
+        rides = [(boarding, node, timepoint)]
+        while transfer_round > 0:
+            key = (transfer_round, boarding, timepoint)
+            source, timepoint, boarding = self.boarding_sources[key]
+            rides.append((boarding, source, timepoint))
+            transfer_round -= 1
+        return rides[::-1]
+
+    def _transfer_time(self, source: int, target: int) -> int:
+        """Transfer time of the edge from source to target"""
+        start = int(self.edge_start[source])
+        targets = self.edge_targets[start : start + self.edge_count[source]]
+        return int(self.edge_times[start + int(np.flatnonzero(targets == target)[0])])
+
+    def _ride_geometry(self, line_gid, first_arc: int, last_arc: int):
+        """Geometry of the arcs first_arc..last_arc of a line, in the graph CRS"""
+        if self._arc_geometries is None:
+            arcs = self.lines.data[["line_gid", "stop_sequence", "geometry"]]
+            arcs = arcs.set_geometry("geometry")
+            if arcs.crs is not None:
+                arcs = arcs.to_crs(self.crs)
+            self._arc_geometries = arcs.set_index(["line_gid", "stop_sequence"])
+        arcs = self._arc_geometries.loc[line_gid].geometry
+        parts = arcs.loc[first_arc:last_arc].to_numpy()
+        return shapely.line_merge(shapely.MultiLineString(list(parts)))
+
+    def _path_legs(self, rides, origin, destination, start, speed):
+        """Legs dataframe of a path"""
+        t0 = start.to_seconds()
+        nodes = self.nodes
+        info = self._line_info()
+        legs = []
+
+        def stop(node):
+            row = nodes.iloc[node]
+            return row["stop_gid"], row["stop_name"], row.geometry
+
+        def walk_leg(mode, a, b, departure, duration, from_stop=None, to_stop=None):
+            pa_, pb = shapely.Point(a), shapely.Point(b)
+            leg = dict.fromkeys(self.PATH_COLUMNS)
+            leg.update(mode=mode, departure=departure, arrival=departure + duration)
+            leg["distance"] = pa_.distance(pb)
+            if from_stop is not None:
+                leg["from_stop_gid"], leg["from_stop_name"] = from_stop[:2]
+            if to_stop is not None:
+                leg["to_stop_gid"], leg["to_stop_name"] = to_stop[:2]
+            leg["geometry"] = shapely.LineString([pa_, pb])
+            return leg
+
+        previous_arrival = 0
+        previous_node = None
+        for boarding, alighting, timepoint in rides:
+            board, alight = stop(boarding), stop(alighting)
+            if previous_node is None:
+                walk = board[2].distance(shapely.Point(origin)) / speed
+                legs.append(
+                    walk_leg(
+                        "walk", origin, board[2].coords[0], 0, int(np.ceil(walk)),
+                        to_stop=board,
+                    )
+                )  # fmt: skip
+            else:
+                transfer = self._transfer_time(previous_node, boarding)
+                legs.append(
+                    walk_leg(
+                        "transfer", stop(previous_node)[2].coords[0],
+                        board[2].coords[0], previous_arrival, transfer,
+                        from_stop=stop(previous_node), to_stop=board,
+                    )
+                )  # fmt: skip
+            previous_arrival = legs[-1]["arrival"]
+
+            line_gid = nodes.iloc[boarding]["line_gid"]
+            first_arc = int(nodes.iloc[boarding]["stop_sequence"])
+            last_arc = first_arc + (alighting - boarding) - 1
+            departure = self.departure_time(boarding, timepoint) - t0
+            arrival = self.arrivals[self.time_start[alighting] + timepoint] - t0
+            leg = dict.fromkeys(self.PATH_COLUMNS)
+            leg.update(
+                mode="ride",
+                from_stop_gid=board[0],
+                from_stop_name=board[1],
+                to_stop_gid=alight[0],
+                to_stop_name=alight[1],
+                line_gid=line_gid,
+                departure=departure,
+                arrival=arrival,
+                wait=departure - previous_arrival,
+                geometry=self._ride_geometry(line_gid, first_arc, last_arc),
+            )
+            leg.update(info.get((line_gid, first_arc), {}))
+            legs.append(leg)
+            previous_arrival, previous_node = arrival, alighting
+
+        alight = stop(previous_node)
+        walk = alight[2].distance(shapely.Point(destination)) / speed
+        legs.append(
+            walk_leg(
+                "walk", alight[2].coords[0], destination, previous_arrival,
+                int(np.ceil(walk)), from_stop=alight,
+            )
+        )  # fmt: skip
+
+        return self._legs_frame(legs)
+
+    def _legs_frame(self, legs: list) -> gpd.GeoDataFrame:
+        """GeoDataFrame of legs (dicts), with the path dtypes"""
+        df = pd.DataFrame(
+            {
+                c: pd.array([leg.get(c) for leg in legs], dtype=dtype)
+                for c, dtype in self.PATH_COLUMNS.items()
+            }
+        )
+        geometry = gpd.GeoSeries([leg["geometry"] for leg in legs], crs=self.crs)
+        df = gpd.GeoDataFrame(df, geometry=geometry)
+        df.index.name = "leg"
+        return df
+
+    def _line_info(self) -> dict:
+        """Route attributes of each arc: (line_gid, stop_sequence) -> dict"""
+        if self._arc_info is None:
+            cols = ["route_gid", "name", "route_type", "headsign"]
+            arcs = self.lines.data
+            cols = [c for c in cols if c in arcs.columns]
+            df = arcs[["line_gid", "stop_sequence"] + cols]
+            df = df.rename(columns={"name": "route_name"})
+            df = df.set_index(["line_gid", "stop_sequence"])
+            self._arc_info = df.to_dict("index")
+        return self._arc_info
 
     # ----------------------------------------------------------------
     # many origins
@@ -601,6 +900,8 @@ class TransitGraph:
         graph._line_offset = graph._n_arcs = None
         graph.search_results, graph.transferred = {}, {}
         graph._pending_nodes, graph._pending_arrivals = [], []
+        graph._pending_scans, graph.boarding_sources = [], {}
+        graph._track = False
         return graph
 
 

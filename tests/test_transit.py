@@ -101,6 +101,48 @@ def test_shortest_distance_with_a_transfer(transit_dir):
     assert results["time"].max() <= 1800
 
 
+def test_shortest_path_with_a_transfer(transit_dir):
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    stops = transit.stops.data.set_index("stop_id").geometry
+    s1, b4 = stops["S1"], stops["B4"]
+    graph = transit.graph()
+    start = DayTime("tuesday", 7, 55)
+
+    path = graph.shortest_path(s1.x, s1.y, start, 1800, 100, to_x=b4.x + 30, to_y=b4.y)
+
+    # walk to S1, line A, transfer at S3 / B2, line B, walk from B4
+    assert path["mode"].tolist() == ["walk", "ride", "transfer", "ride", "walk"]
+    assert path["route_name"].tolist()[1::2] == ["A", "B"]
+    assert path["from_stop_name"].tolist()[1:] == ["One", "Three", "B Middle", "B End"]
+    assert path["to_stop_name"].tolist()[:-1] == ["One", "Three", "B Middle", "B End"]
+    assert path["from_stop_gid"].dtype == "uint64[pyarrow]"
+    # TB1 leaves B2 at 08:12 and reaches B4 at 08:16, then 30 m at 1.1 m/s
+    assert path["departure"].iloc[3] == 17 * 60
+    assert path["arrival"].iloc[3] == 21 * 60
+    assert path["arrival"].iloc[-1] == 21 * 60 + 28
+    # legs follow each other
+    assert (path["departure"].iloc[1:].to_numpy() >= path["arrival"].iloc[:-1]).all()
+    assert path.crs == graph.crs and path.geometry.notna().all()
+
+    # same arrival at B4 as shortest_distance
+    results = graph.shortest_distance(s1.x, s1.y, start, 1800, 100)
+    at_b4 = results[results["stop_gid"] == path["to_stop_gid"].iloc[3]]
+    assert at_b4["time"].min() == 21 * 60
+
+
+def test_shortest_path_to_an_unreachable_place(transit_dir):
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
+    graph = transit.graph()
+
+    path = graph.shortest_path(
+        s1.x, s1.y, DayTime("tuesday", 7, 55), 1800, 100, to_x=0, to_y=0
+    )
+    assert path.empty and list(path.columns[:-1]) == list(graph.PATH_COLUMNS)
+
+
 # ------------------------------------------------------------ stop numbering
 def test_arcs_are_numbered_by_from_stop(transit_dir):
     transit = Transit.from_directory(transit_dir)
