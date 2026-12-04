@@ -31,7 +31,7 @@
         - partitioned by agency or agency group (no agency in two files, but possibility of multiple agencies in one file)
 
 * __Semantics differences / precisions compared to GTFS__ :
-    - stop_sequence are continuous integer values, starting at 0 and ending at 65355
+    - stop_sequence are continuous integer values, starting at 0 and ending at 65355 for the last stop; arcs in lines carry the stop_sequence of their from stop (0 to n-2)
     - trip_id are replaced by line_gid (see corresponding docs)
 
 * __Unique IDs__:

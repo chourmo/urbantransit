@@ -27,7 +27,10 @@ __Attributes__
 ### Stop_times
 - conversion of departure_time to seconds since trip start, over a full week: int32
 - homogenized stop_sequence: starts at 0, increment of 1, last stop 65355 - remains compatible with GTFS standard
-    - allows easy identification of first (value 0) and last stops (value 65355) 
+    - allows easy identification of first (value 0) and last stops (value 65355)
+    - each row of lines is an arc, numbered by its from stop: arcs of a line are numbered 0 to n-2, no arc starts from the last stop
+    - the last stop (65355) appears in `Lines.line_stops()` and in graph nodes, with the arrival of the last arc as time
+    - transfers start from the arrival stop of an arc (graph node of the next arc's from stop, or 65355) and target the from stop of an arc
 - timepoint converted to boolean
 - grouping of trip_headsign and stop_headsign into headsign
 - shape_id and shape_dist_traveled: removed due to geometry integration in lines

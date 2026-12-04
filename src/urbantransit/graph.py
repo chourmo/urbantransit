@@ -14,10 +14,19 @@ if TYPE_CHECKING:
 
 
 class TransitGraph:
-    def __init__(self, lines: "Lines", transfers: "Transfers", crs: str):
+    def __init__(
+        self,
+        lines: "Lines",
+        transfers: "Transfers",
+        crs: str,
+        stop_names: pd.Series | None = None,
+    ):
+        """stop_names: optional Series of stop names indexed by stop_gid, used
+        for the last stop of each line in results"""
         self.crs = crs
         self.lines = lines
         self.transfers = transfers
+        self.stop_names = stop_names
 
         # data used for queries
         self.line_cache = None
@@ -26,7 +35,7 @@ class TransitGraph:
         self.search_results = {}
 
     def make_line_cache(self, lines: "Lines") -> dict:
-        """return the maximum stop_sequence in lines under 65535"""
+        """return the maximum arc stop_sequence of each line"""
         df = lines.data.copy()
         df = df.loc[df.stop_sequence < LAST_STOP]
         df = df.groupby("line_gid")["stop_sequence"].max()
@@ -89,6 +98,10 @@ class TransitGraph:
         P = shapely.Point(x, y)
         ids = self.nodes.sindex.query(P, predicate="dwithin", distance=distance)
         sources = self.nodes.iloc[ids].copy()
+        # no departure from the last stop of a line
+        sources = sources.loc[
+            sources.index.get_level_values("stop_sequence") != LAST_STOP
+        ]
         sources["walk"] = sources.geometry.distance(P) / speed
         sources = sources.explode("time").reset_index()
 
@@ -254,7 +267,9 @@ class TransitGraph:
             start, start.shift(seconds=max_travel), inclusive="both"
         )
         self.line_cache = self.make_line_cache(filtered)
-        self.nodes = self.make_nodes(filtered.line_stops(geometry=True))
+        self.nodes = self.make_nodes(
+            filtered.line_stops(geometry=True, stop_names=self.stop_names)
+        )
         self.edges = self.make_edges(self.transfers.expand_transfers(filtered.data))
 
         sources = self.sources(x, y, start, start_distance, speed)

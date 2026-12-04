@@ -238,7 +238,10 @@ class Transit:
         """
         from ..graph import TransitGraph
 
-        return TransitGraph(self.lines, self.transfers, self.crs)
+        stop_names = None
+        if self.stops is not None and "stop_name" in self.stops.data.columns:
+            stop_names = self.stops.data["stop_name"]
+        return TransitGraph(self.lines, self.transfers, self.crs, stop_names)
 
     # ----------------------------------------------------------------------
     # Statistics

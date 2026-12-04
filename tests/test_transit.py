@@ -5,6 +5,7 @@ import pytest
 from conftest import WEEK, YEAR
 
 from urbantransit import DayTime, Transit
+from urbantransit.constants import LAST_STOP
 from urbantransit.parsers import GTFStoParquet
 from urbantransit.transit import Transfers
 
@@ -65,7 +66,6 @@ def test_shortest_distance_with_a_transfer(transit_dir):
         s1.x, s1.y, DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100
     )
 
-    # stop_name of the last node is wrong (see known issues): use stop_id
     stop_ids = transit.stops.data["stop_id"]
     reached = (
         results.assign(stop_id=results["stop_gid"].map(stop_ids))
@@ -78,29 +78,46 @@ def test_shortest_distance_with_a_transfer(transit_dir):
     assert results["time"].max() <= 1800
 
 
-# ------------------------------------------------------------ known issues
-@pytest.mark.xfail(
-    strict=True,
-    reason="to_arcs gives the last arc the LAST_STOP index, line_stops then "
-    "loses its from_stop: the second-to-last stop of every line is missing",
-)
-def test_line_stops_include_second_to_last_stop(transit_dir):
+# ------------------------------------------------------------ stop numbering
+def test_arcs_are_numbered_by_from_stop(transit_dir):
+    transit = Transit.from_directory(transit_dir)
+    for _, seq in transit.lines.data.groupby("line_gid")["stop_sequence"]:
+        assert sorted(seq.tolist()) == list(range(len(seq)))
+
+
+def test_line_stops_include_every_stop(transit_dir):
     transit = Transit.from_directory(transit_dir)
     stops = transit.lines.line_stops().merge(
-        transit.stops.data[["stop_name"]], left_on="stop_gid", right_index=True
+        transit.stops.data[["stop_name"]],
+        left_on="stop_gid",
+        right_index=True,
+        suffixes=("_line", ""),
     )
-    line_a = stops.loc[stops["name"] == "A"]
-    assert {"One", "Two", "Three", "Four"} <= set(line_a["stop_name"])
+    for _, line in stops.loc[stops["name"] == "A"].groupby("line_gid"):
+        line = line.sort_values("stop_sequence")
+        assert line["stop_name"].tolist() == ["One", "Two", "Three", "Four"]
+        assert line["stop_sequence"].tolist() == [0, 1, 2, LAST_STOP]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="transfer sources are keyed by arc (arrival at the next stop) but "
-    "the graph reads them as nodes: no transfer at the second stop of a line",
-)
+def test_line_stops_last_stop(transit_dir):
+    transit = Transit.from_directory(transit_dir)
+    names = transit.stops.data["stop_name"]
+    stops = transit.lines.line_stops(stop_names=names)
+    assert (stops["stop_gid"].map(names) == stops["stop_name"]).all()
+
+    # without names, the last stop has no from stop attribute
+    last = transit.lines.line_stops()
+    last = last.loc[last["stop_sequence"] == LAST_STOP]
+    assert last["stop_name"].isna().all()
+    # its time is the arrival of the last arc: 08:15 for TA1, 08:08 for TA2
+    times = sorted(t for row in last["time"] for t in row)
+    assert 8 * 3600 + 15 * 60 in times and 8 * 3600 + 8 * 60 in times
+
+
 def test_transfer_at_second_stop_of_a_line(tmp_path):
     from conftest import FILES, write_feed
 
+    # line B crosses line A at S2, the second stop of line A
     stops = (
         FILES["stops.txt"]
         .replace("B1,B South,43.2950,5.3800", "B1,B South,43.2950,5.3750")
@@ -112,16 +129,70 @@ def test_transfer_at_second_stop_of_a_line(tmp_path):
     GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(tmp_path / "pq")
     transit = projected(tmp_path / "pq")
     transit.add_transfers(60, 900, 50.0)
-    assert len(transit.transfers.data) > 0
+    lines = transit.lines.data.drop_duplicates("line_gid").set_index("line_gid")
+    names = lines["name"]
+    data = transit.transfers.data.explode(["to_line_gid", "to_stop_sequence"])
+    data = data.loc[
+        (data["line_gid"].map(names) == "A") & (data["to_line_gid"].map(names) == "B")
+    ]
+    # source: arrival at S2, node 1 of line A; target: B2, node 1 of line B
+    assert len(data) > 0
+    assert set(data["stop_sequence"]) == {1}
+    assert set(data["to_stop_sequence"]) == {1}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="line_stops gives the last stop of a line the stop_name of the "
-    "last arc's from_stop",
-)
-def test_line_stops_last_stop_name(transit_dir):
+def test_transfer_to_second_to_last_stop(tmp_path):
+    from conftest import FILES, write_feed
+
+    # B3, the second-to-last stop of B, is moved next to S3 (B2 away from it)
+    stops = (
+        FILES["stops.txt"]
+        .replace("B2,B Middle,43.3001,5.3801", "B2,B Middle,43.2990,5.3800")
+        .replace("B3,B North,43.3050,5.3800", "B3,B North,43.3001,5.3801")
+    )
+    feed = write_feed(tmp_path / "feed", **{"stops.txt": stops})
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(tmp_path / "pq")
+    transit = projected(tmp_path / "pq")
+    transit.add_transfers(60, 900, 50.0)
+    lines = transit.lines.data.drop_duplicates("line_gid").set_index("line_gid")
+    names = lines["name"]
+    data = transit.transfers.data.explode(["to_line_gid", "to_stop_sequence"])
+    data = data.loc[
+        (data["line_gid"].map(names) == "A") & (data["to_line_gid"].map(names) == "B")
+    ]
+    # A arrives at S3 (node 2) and boards B at B3, its second-to-last stop
+    assert set(zip(data["stop_sequence"], data["to_stop_sequence"])) == {(2, 2)}
+
+
+def test_old_lines_numbering_is_upgraded(transit_dir):
+    from urbantransit.transit.lines import upgrade_sequence
+
     transit = Transit.from_directory(transit_dir)
-    stops = transit.lines.line_stops()
-    names = transit.stops.data["stop_name"]
-    assert (stops["stop_gid"].map(names) == stops["stop_name"]).all()
+    data = transit.lines.data
+    old = data.copy()
+    last = data.groupby("line_gid")["stop_sequence"].transform("max") == data["stop_sequence"]
+    old.loc[last, "stop_sequence"] = LAST_STOP
+    upgraded = upgrade_sequence(old)
+    assert upgraded["stop_sequence"].tolist() == data["stop_sequence"].tolist()
+    assert upgraded["stop_sequence"].dtype == data["stop_sequence"].dtype
+
+
+def test_old_transfers_file_is_rejected(transit_dir):
+    import json
+
+    import pyarrow.parquet as pq
+
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    transit.transfers.to_parquet(transit_dir)
+
+    path = transit_dir / Transfers.FILE
+    table = pq.read_table(path)
+    meta = dict(table.schema.metadata)
+    params = json.loads(meta[b"urbantransit_transfers"])
+    del params["format"]
+    meta[b"urbantransit_transfers"] = json.dumps(params).encode()
+    pq.write_table(table.replace_schema_metadata(meta), path)
+
+    with pytest.raises(RuntimeError, match="older urbantransit"):
+        Transfers.from_parquet(transit_dir)

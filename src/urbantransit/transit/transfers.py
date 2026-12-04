@@ -10,13 +10,15 @@ import pyarrow.parquet as pq
 from geometryhelpers import first_point, last_point, pairs
 from pyproj import CRS
 
-from ..constants import LAST_STOP
+from .lines import to_stop_sequence
 from ..utils.logging import transitlog
 
 DISTANCE_TYPE = float | pd.Series | dict[str, float]
 
 # Parquet schema metadata key holding the parameters used to build transfers
 METADATA_KEY = b"urbantransit_transfers"
+# version of the transfers numbering: 2 since sources are keyed by arrival stop
+FORMAT_VERSION = 2
 
 class Transfers:
     """Class to store transfer dataframe and metadata used to create it"""
@@ -72,22 +74,16 @@ class Transfers:
         # add distance column
         df["max_dist"] = cls.map_distance(df, dists)
 
-        # transfer sources cannot be first stop of a line
-        # if lines have just one arc, then stop_sequence cannot be 0
-        single_arc = lines[["line_gid"]].groupby("line_gid").size()
-        single_arc = single_arc.loc[single_arc == 1]
-        mask = (df.stop_sequence > 0) & (~df.line_gid.isin(single_arc.index))
-        sources = df.loc[mask].drop(
-            columns=["_min_dep", "_max_dep", "departure", "travel"]
-        )
+        # transfer sources are the arrival stops of arcs, numbered as graph
+        # nodes: the next arc's from stop, LAST_STOP for the last stop
+        sources = df.drop(columns=["_min_dep", "_max_dep", "departure", "travel"])
+        sources["stop_sequence"] = to_stop_sequence(df)
         sources["geometry"] = last_point(sources.geometry)
         sources = sources.set_geometry("geometry", crs=line_crs).to_crs(crs)
 
-        # transfer cannot target the last arc of a line
-        mask = df.stop_sequence < LAST_STOP
-        targets = df.loc[mask].drop(
-            columns=["_arrival", "_min_arr", "_max_arr", "travel"]
-        )
+        # transfer targets are the from stops of arcs (no departure from the
+        # last stop of a line)
+        targets = df.drop(columns=["_arrival", "_min_arr", "_max_arr", "travel"])
         targets["geometry"] = first_point(targets.geometry)
         targets = targets.set_geometry("geometry", crs=line_crs).to_crs(crs)
         targets = targets.rename(columns={"max_dist": "to_max_dist"})
@@ -216,6 +212,11 @@ class Transfers:
             if value is None:
                 raise ValueError("missing transfer parameters in Parquet metadata")
             params = json.loads(value)
+            if params.get("format") != FORMAT_VERSION:
+                raise ValueError(
+                    "transfers written by an older urbantransit version, "
+                    "rebuild them with add_transfers"
+                )
         except Exception as e:
             raise RuntimeError(f"Failed to read parquet file '{filepath}': {e}") from e
 
@@ -240,6 +241,7 @@ class Transfers:
             raise TypeError("only numeric or dict distances can be saved")
 
         params = {
+            "format": FORMAT_VERSION,
             "min_transfer": int(self.min_transfer),
             "max_transfer": int(self.max_transfer),
             "dists": dists,
@@ -266,19 +268,24 @@ class Transfers:
         # the length filters drop transfers from or to lines without timetable
         # in the filtered time range. This must happen before any listarray
         # operation, which misaligns rows when some lists are missing.
-        timetable = lines[["line_gid", "stop_sequence", "departure", "travel"]]
+        timetable = lines[["line_gid", "stop_sequence", "departure", "travel"]].copy()
+        # sources are keyed by their arrival stop: the next arc's from stop
+        timetable["_to_sequence"] = to_stop_sequence(lines).to_numpy()
         timetable = timetable.loc[(timetable["departure"].list.len() > 0).fillna(False)]
+        timetable = timetable.reset_index(drop=True)
+
+        arrivals = timetable[["line_gid", "_to_sequence"]].rename(
+            columns={"_to_sequence": "stop_sequence"}
+        )
+        arrivals["arrival"] = timetable["departure"].listarray.add(timetable["travel"])
 
         transf = pd.merge(
             transf,
-            timetable,
+            arrivals[["line_gid", "stop_sequence", "arrival"]],
             left_on=["line_gid", "stop_sequence"],
             right_on=["line_gid", "stop_sequence"],
             how="inner",
         ).reset_index(drop=True)
-
-        transf["arrival"] = transf["departure"].listarray.add(transf["travel"])
-        transf = transf.drop(columns=["travel", "departure"])
 
         transf = pd.merge(
             transf,

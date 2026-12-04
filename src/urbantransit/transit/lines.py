@@ -12,6 +12,39 @@ from ..utils.logging import transitlog
 from ..utils.parquet import add_metadata, read_metadata
 from ..utils.time import DayTime
 
+# columns of lines describing the from stop of an arc
+STOP_ATTRIBUTES = ("stop_name", "pickup_type", "drop_off_type", "timepoint")
+
+
+def last_arc(df: pd.DataFrame) -> pd.Series:
+    """Boolean mask of the last arc of each line."""
+    seq = df["stop_sequence"]
+    return seq == seq.groupby(df["line_gid"]).transform("max")
+
+
+def to_stop_sequence(df: pd.DataFrame) -> pd.Series:
+    """stop_sequence of the arrival stop of each arc: the next arc's from stop,
+    LAST_STOP for the last arc of a line."""
+    seq = df["stop_sequence"]
+    res = (seq + 1).where(~last_arc(df), LAST_STOP)
+    return res.astype(seq.dtype)
+
+
+def upgrade_sequence(df: pd.DataFrame) -> pd.DataFrame:
+    """Renumber arcs of files written by urbantransit 0.6.0 and earlier,
+    where the last arc of a line had stop_sequence LAST_STOP instead of the
+    sequence of its from stop."""
+    seq = df["stop_sequence"]
+    last = (seq == LAST_STOP).fillna(False).astype(bool)
+    if not last.any():
+        return df
+    df = df.copy()
+    previous = seq.where(~last).astype("float64").groupby(df["line_gid"]).transform("max")
+    new = previous[last].fillna(-1) + 1
+    df.loc[last, "stop_sequence"] = new.astype("int64").to_numpy()
+    df["stop_sequence"] = df["stop_sequence"].astype(seq.dtype)
+    return df
+
 
 class Lines:
     """Class representing transit lines based on Arrow GTFS specification"""
@@ -42,7 +75,7 @@ class Lines:
                 to_pandas_kwargs={"types_mapper": pd.ArrowDtype},
             )
 
-            return cls(table, year, week)
+            return cls(upgrade_sequence(table), year, week)
 
         except Exception as e:
             raise RuntimeError(
@@ -63,7 +96,7 @@ class Lines:
                 file_path,
                 to_pandas_kwargs={"types_mapper": pd.ArrowDtype},
             )
-            return cls(table, year, week)
+            return cls(upgrade_sequence(table), year, week)
 
         except Exception as e:
             raise RuntimeError(
@@ -100,15 +133,22 @@ class Lines:
         results = self.data.loc[self.data["route_gid"].isin(gids)]
         return Lines(results, self.year, self.week)
 
-    def line_stops(self, geometry: bool = False) -> gpd.GeoDataFrame:
-        """Return all stop points in lines,
-        time column is departure for all stops except last stop where it is arrival"""
+    def line_stops(
+        self, geometry: bool = False, stop_names: pd.Series | None = None
+    ) -> gpd.GeoDataFrame:
+        """Return all stop points in lines.
+
+        Arcs are numbered by their from stop: the stop of arc k has
+        stop_sequence k and its time is the arc departure. The last stop of a
+        line has no arc starting from it: it is added with stop_sequence
+        LAST_STOP, the arrival of the last arc as time, and no stop attributes
+        (stop_name, pickup_type, drop_off_type, timepoint). Pass stop_names,
+        a Series of stop names indexed by stop_gid, to fill its stop_name.
+        """
 
         df = self.data.copy()
 
-        points = df.loc[df.stop_sequence < LAST_STOP].drop(
-            columns=["to_stop", "travel"]
-        )
+        points = df.drop(columns=["to_stop", "travel"])
         points = points.rename(columns={"from_stop": "stop_gid", "departure": "time"})
 
         if geometry:
@@ -116,10 +156,24 @@ class Lines:
         else:
             del points["geometry"]
 
-        last_pts = df.loc[df.stop_sequence == LAST_STOP].drop(columns=["from_stop"])
+        last_pts = df.loc[last_arc(df)].drop(columns=["from_stop"])
         last_pts["time"] = last_pts["departure"].listarray.add(last_pts["travel"])
         last_pts = last_pts.rename(columns={"to_stop": "stop_gid"})
         last_pts = last_pts.drop(columns=["departure", "travel"])
+        last_pts["stop_sequence"] = pd.Series(
+            LAST_STOP, index=last_pts.index, dtype=df["stop_sequence"].dtype
+        )
+
+        # attributes of the from stop do not apply to the last stop
+        for col in STOP_ATTRIBUTES:
+            if col in last_pts.columns:
+                last_pts[col] = pd.Series(
+                    pd.NA, index=last_pts.index, dtype=last_pts[col].dtype
+                )
+        if stop_names is not None and "stop_name" in last_pts.columns:
+            last_pts["stop_name"] = (
+                last_pts["stop_gid"].map(stop_names).astype(last_pts["stop_name"].dtype)
+            )
 
         if geometry:
             last_pts["geometry"] = last_point(last_pts["geometry"])
@@ -127,7 +181,6 @@ class Lines:
             del last_pts["geometry"]
 
         points = pd.concat([points, last_pts], ignore_index=True)
-        points = points.drop_duplicates(subset=(["line_gid", "stop_gid"]))
 
         if geometry:
             points = points.set_geometry("geometry", crs=self.data.crs)

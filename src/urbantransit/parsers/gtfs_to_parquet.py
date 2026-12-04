@@ -1368,8 +1368,8 @@ class GTFStoParquet:
         # drop last arc in line : when line_gid changes
         df = df.loc[df.line_gid == df.n_ligne_gid].copy()
 
-        # last stop_sequence to LAST_STOP
-        df.loc[df["n_stop_seq"] == LAST_STOP, "stop_sequence"] = LAST_STOP
+        # arcs keep the stop_sequence of their from stop (0 to n-2): the last
+        # stop of a line (LAST_STOP) has no arc starting from it
 
         # travel time on arc
         df["travel"] = df["n_arrival"].listarray.subtract(df["departure"])
