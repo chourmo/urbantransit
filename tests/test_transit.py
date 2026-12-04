@@ -60,7 +60,24 @@ def test_transfers_roundtrip(transit_dir, tmp_path):
     loaded = Transfers.from_parquet(transit_dir)
     assert (loaded.min_transfer, loaded.max_transfer) == (60, 900)
     assert loaded.dists == {3: 50.0, 700: 50.0}
+    assert loaded.speed == 1.1
     assert len(loaded.data) == len(transit.transfers.data)
+    assert "to_walk" in loaded.data.columns
+
+
+def test_transfer_takes_the_walking_time_or_min_transfer(transit_dir):
+    # B2 is about 10 m from S3: about 10 s of walk at 1 m/s, under min_transfer
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0, speed=1.0)
+    walks = np.concatenate([np.asarray(w) for w in transit.transfers.data["to_walk"]])
+    # 0 s between lines at the same stop, 14 s between S3 and B2
+    assert sorted(set(walks.tolist())) == [0, 14]
+    # a very slow walk: the S3 / B2 transfer takes hours and never connects,
+    # transfers at the same stop remain
+    slow = projected(transit_dir)
+    slow.add_transfers(60, 900, 50.0, speed=0.001)
+    walks = np.concatenate([np.asarray(w) for w in slow.transfers.data["to_walk"]])
+    assert set(walks.tolist()) == {0}
 
 
 def test_shortest_distance_with_a_transfer(transit_dir):
@@ -256,11 +273,15 @@ def test_drop_by_time_matches_a_brute_force_check():
         {
             "_row": rng.integers(0, n_arcs, n_pairs),
             "to__row": rng.integers(0, n_arcs, n_pairs),
+            # transfer time of each pair
+            "_transfer": rng.integers(0, 1_000, n_pairs),
         }
     )
     expected = [
-        any(0 <= d - a <= max_wait for a in arrivals[s] for d in departures[t])
-        for s, t in zip(pairs["_row"], pairs["to__row"], strict=True)
+        any(0 <= d - (a + tr) <= max_wait for a in arrivals[s] for d in departures[t])
+        for s, t, tr in zip(
+            pairs["_row"], pairs["to__row"], pairs["_transfer"], strict=True
+        )
     ]
     for chunk_size in (7, 4_000_000):
         kept = Transfers._drop_by_time(
@@ -310,6 +331,7 @@ def hand_made_graph():
     graph._edge_count = np.array([0, 1, 0, 0, 0])
     graph.edge_count = graph._edge_count.tolist()
     graph.edge_targets = np.array([3])
+    graph.edge_times = np.array([60])
     return graph
 
 
@@ -323,6 +345,20 @@ def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
     # transfers must be looked for. Arrival 100 + 60: M's trip 1 (400)
     graph.parse_line((0, 0), 0, end_time=1000)
     assert graph.round_transfers(end_time=1000) == [(3, 1)]
+
+
+def test_transfer_waits_for_the_walk():
+    graph = hand_made_graph()
+    # a 300 s walk from node 1 (arrival 100): M's trip 0 (150) is missed, and
+    # trip 1 (400) is caught
+    graph.edge_times = np.array([300])
+    graph.parse_line((0, 0), 0, end_time=1000)
+    assert graph.round_transfers(end_time=1000) == [(3, 1)]
+    graph = hand_made_graph()
+    # a short transfer catches trip 0
+    graph.edge_times = np.array([50])
+    graph.parse_line((0, 0), 0, end_time=1000)
+    assert graph.round_transfers(end_time=1000) == [(3, 0)]
 
 
 def test_line_scan_stops_after_the_end_time():

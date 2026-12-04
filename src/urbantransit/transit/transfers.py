@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 from geometryhelpers import first_point, last_point, pairs
 from pyproj import CRS
 
+from ..constants import WALK_SPEED
 from ..utils.logging import transitlog
 from .lines import to_stop_sequence
 
@@ -17,8 +18,9 @@ DISTANCE_TYPE = float | pd.Series | dict[str, float]
 
 # Parquet schema metadata key holding the parameters used to build transfers
 METADATA_KEY = b"urbantransit_transfers"
-# version of the transfers numbering: 2 since sources are keyed by arrival stop
-FORMAT_VERSION = 2
+# version of the transfers format: 2 since sources are keyed by arrival stop,
+# 3 since transfers have a walking time (to_walk)
+FORMAT_VERSION = 3
 
 
 def _flat_lists(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
@@ -32,6 +34,16 @@ def _flat_lists(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     offsets = np.concatenate([[0], np.cumsum(lengths)]).astype("int64")
     values = arr.flatten().to_numpy(zero_copy_only=False).astype("int64")
     return values, offsets
+
+
+def _add_to_lists(series: pd.Series, values: np.ndarray) -> pd.Series:
+    """Add values[i] to every value of the list of row i (int64 lists)"""
+    flat, offsets = _flat_lists(series)
+    flat = flat + np.repeat(values, np.diff(offsets))
+    listarray = pa.ListArray.from_arrays(
+        pa.array(offsets, type=pa.int32()), pa.array(flat, type=pa.int64())
+    )
+    return pd.Series(listarray, dtype=pd.ArrowDtype(listarray.type), index=series.index)
 
 
 def _row_keys(values: np.ndarray, offsets: np.ndarray, low: int, step: int):
@@ -49,6 +61,7 @@ def _any_within(
     keys: np.ndarray,
     key_offsets: np.ndarray,
     key_rows: np.ndarray,
+    shift: np.ndarray,
     low: int,
     step: int,
     max_wait: int,
@@ -56,15 +69,16 @@ def _any_within(
     chunk_size: int,
 ) -> np.ndarray:
     """For each pair i, True if a value v of list rows[i] has a value w of the
-    key list key_rows[i] with 0 <= w - v <= max_wait (forward) or
-    0 <= v - w <= max_wait (backward).
+    key list key_rows[i] with 0 <= w - (v + shift[i]) <= max_wait (forward)
+    or 0 <= (v - shift[i]) - w <= max_wait (backward).
 
     All values are searched in the keys (see _row_keys) at once, by chunks of
     pairs holding about chunk_size values, to bound memory. Pairs are ordered
     by key row, so that the searches move forward in memory."""
 
     order = np.argsort(key_rows, kind="stable")
-    rows, key_rows = rows[order], key_rows[order]
+    rows, key_rows, shift = rows[order], key_rows[order], shift[order]
+    sign = 1 if forward else -1
     lengths = offsets[rows + 1] - offsets[rows]
     found_any = np.zeros(len(rows), dtype=bool)
 
@@ -76,7 +90,8 @@ def _any_within(
         pair = np.repeat(np.arange(start, end, dtype="int64"), n)
         within = np.arange(n.sum(), dtype="int64") - np.repeat(np.cumsum(n) - n, n)
         key_row = key_rows[pair]
-        query = values[offsets[rows[pair]] + within] - low + key_row * step
+        value = values[offsets[rows[pair]] + within] + sign * shift[pair]
+        query = value - low + key_row * step
 
         if forward:  # first key at or after the value
             found = np.searchsorted(keys, query, side="left")
@@ -105,12 +120,19 @@ class Transfers:
         max_transfer: int,
         dists: DISTANCE_TYPE,
         crs: str,
+        speed: float = WALK_SPEED,
     ):
+        """data has one row per source node (line_gid, stop_sequence), and the
+        lists of its target nodes (to_line_gid, to_stop_sequence) and walking
+        times in seconds (to_walk). A transfer takes max(walking time,
+        min_transfer) seconds; the wait for the next departure is at most
+        max_transfer for at least one trip of the source line."""
         self.data = data
         self.min_transfer = min_transfer
         self.max_transfer = max_transfer
         self.dists = dists
         self.crs = crs
+        self.speed = speed
 
     @classmethod
     def from_lines(
@@ -120,8 +142,14 @@ class Transfers:
         max_transfer: int,
         dists: DISTANCE_TYPE,
         crs: str,
+        speed: float = WALK_SPEED,
     ) -> "Transfers":
-        """init transfers from Lines and transfer parameters"""
+        """init transfers from Lines and transfer parameters. speed is the
+        walking speed in CRS units (metres) per second: a transfer takes
+        max(distance / speed, min_transfer) seconds."""
+
+        if not speed > 0:
+            raise ValueError("speed must be positive")
 
         line_crs = lines.geometry.crs
 
@@ -138,7 +166,6 @@ class Transfers:
 
         df = lines[cols].copy()
         df["_arrival"] = df["departure"].listarray.add(df["travel"])
-        df["_arrival"] = df["_arrival"].listarray.add(min_transfer)
         df["_min_arr"] = df["_arrival"].listarray.aggregate("min")
         df["_max_arr"] = df["_arrival"].listarray.aggregate("max")
         df["_min_dep"] = df["departure"].listarray.aggregate("min")
@@ -179,14 +206,26 @@ class Transfers:
         df = df.drop(columns=["max_dist", "to_to_max_dist"])
         transitlog.info(f"{len(df)} base transfers")
         _l = max(len(df), 1)  # avoid dividing by zero in the logs below
-        cols = ["line_gid", "stop_sequence", "to_line_gid", "to_stop_sequence"]
+
+        # walking time, and time to transfer: at least min_transfer
+        df["to_walk"] = np.ceil(df["distance"].to_numpy(float) / speed).astype("int32")
+        df["_transfer"] = np.maximum(df["to_walk"].to_numpy("int64"), min_transfer)
+        cols = [
+            "line_gid",
+            "stop_sequence",
+            "to_line_gid",
+            "to_stop_sequence",
+            "to_walk",
+        ]
 
         def _empty():
             transitlog.warning("No transfer found")
-            return cls(df[cols].iloc[0:0], min_transfer, max_transfer, dists, crs)
+            return cls(
+                df[cols].iloc[0:0], min_transfer, max_transfer, dists, crs, speed
+            )
 
         # drop not intersecting time ranges
-        df = cls._drop_time_range(df)
+        df = cls._drop_time_range(df, max_transfer)
         transitlog.info(f"{(_l - len(df)) / _l:.1%} as incompatible time ranges")
 
         # filter transfers
@@ -206,11 +245,15 @@ class Transfers:
         to_seq = ls.list_array(
             df["to_stop_sequence"], offsets=to_line, ignore_index=True
         )
+        to_walk = ls.list_array(df["to_walk"], offsets=to_line, ignore_index=True)
         df = df[cols].drop_duplicates(subset=grpcols, ignore_index=True)
         df["to_line_gid"] = to_line
         df["to_stop_sequence"] = to_seq
+        df["to_walk"] = to_walk
 
-        return cls(df.reset_index(drop=True), min_transfer, max_transfer, dists, crs)
+        return cls(
+            df.reset_index(drop=True), min_transfer, max_transfer, dists, crs, speed
+        )
 
     @staticmethod
     def _drop_duplicated_lines(pairs: pd.DataFrame) -> pd.DataFrame:
@@ -235,7 +278,8 @@ class Transfers:
         chunk_size: int = 4_000_000,
     ) -> pd.DataFrame:
         """Drop transfer pairs if no departure of the target follows an arrival
-        of the source (arrival + min_transfer) by at most max_transfer.
+        of the source plus the transfer time (_transfer) by at most
+        max_transfer.
 
         Pairs give their source and target arcs as rows (_row, to__row) of
         arrivals and departures. For each pair, the values of the shorter of
@@ -246,8 +290,10 @@ class Transfers:
         if len(pairs) == 0 or len(arr_vals) == 0 or len(dep_vals) == 0:
             return pairs.iloc[0:0]
 
-        low = min(arr_vals.min(), dep_vals.min())
-        step = max(arr_vals.max(), dep_vals.max()) - low + 1
+        # shifted values stay inside the range of keys of their row
+        shift = pairs["_transfer"].to_numpy(dtype="int64")
+        low = min(arr_vals.min(), dep_vals.min()) - shift.max()
+        step = max(arr_vals.max(), dep_vals.max()) + shift.max() - low + 1
         arr_keys = _row_keys(arr_vals, arr_off, low, step)
         dep_keys = _row_keys(dep_vals, dep_off, low, step)
 
@@ -259,19 +305,24 @@ class Transfers:
         # fewer arrivals: first departure at or after each arrival
         keep[forward] = _any_within(
             arr_vals, arr_off, src[forward], dep_keys, dep_off, dst[forward],
-            low, step, max_transfer, True, chunk_size,
+            shift[forward], low, step, max_transfer, True, chunk_size,
         )  # fmt: skip
         # fewer departures: last arrival at or before each departure
         keep[~forward] = _any_within(
             dep_vals, dep_off, dst[~forward], arr_keys, arr_off, src[~forward],
-            low, step, max_transfer, False, chunk_size,
+            shift[~forward], low, step, max_transfer, False, chunk_size,
         )  # fmt: skip
         return pairs.loc[keep]
 
     @staticmethod
-    def _drop_time_range(pairs: pd.DataFrame) -> pd.DataFrame:
-        mask = (pairs._max_arr < pairs.to__min_dep) | (
-            pairs._min_arr > pairs.to__max_dep
+    def _drop_time_range(pairs: pd.DataFrame, max_transfer: int) -> pd.DataFrame:
+        """Drop pairs whose time ranges can not match: every arrival plus the
+        transfer time is after the last departure, or every departure is
+        more than max_transfer after the last arrival plus the transfer
+        time."""
+        transfer = pairs["_transfer"]
+        mask = (pairs._min_arr + transfer > pairs.to__max_dep) | (
+            pairs._max_arr + transfer + max_transfer < pairs.to__min_dep
         )
         df = pairs.loc[~(mask)].copy()
         df = df.drop(
@@ -337,7 +388,12 @@ class Transfers:
 
         df = table.to_pandas(types_mapper=pd.ArrowDtype)
         return cls(
-            df, params["min_transfer"], params["max_transfer"], dists, params["crs"]
+            df,
+            params["min_transfer"],
+            params["max_transfer"],
+            dists,
+            params["crs"],
+            params["speed"],
         )
 
     def to_parquet(self, path: str | Path):
@@ -357,6 +413,7 @@ class Transfers:
             "max_transfer": int(self.max_transfer),
             "dists": dists,
             "crs": CRS.from_user_input(self.crs).to_wkt(),
+            "speed": float(self.speed),
         }
 
         table = pa.Table.from_pandas(self.data, preserve_index=False)
@@ -373,7 +430,7 @@ class Transfers:
         if self.data is None:
             raise ValueError("No transfers available, run add_transfers first")
 
-        transf = self.data.explode(["to_line_gid", "to_stop_sequence"])
+        transf = self.data.explode(["to_line_gid", "to_stop_sequence", "to_walk"])
 
         # add timetable to upstream and downstream transfers; inner joins and
         # the length filters drop transfers from or to lines without timetable
@@ -412,8 +469,11 @@ class Transfers:
         transf = transf.reset_index(drop=True)
 
         # a transfer is possible if the target line still departs after the
-        # first arrival plus min_transfer
-        transf["_threshold"] = transf["arrival"].listarray.add(self.min_transfer)
+        # first arrival plus the transfer time
+        transfer = np.maximum(
+            transf["to_walk"].to_numpy(dtype="int64"), self.min_transfer
+        )
+        transf["_threshold"] = _add_to_lists(transf["arrival"], transfer)
         mask = transf["_threshold"].listarray.aggregate("min") <= transf[
             "to_departure"
         ].listarray.aggregate("max")

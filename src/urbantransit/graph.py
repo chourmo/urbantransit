@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import shapely
 
-from urbantransit.constants import LAST_STOP
+from urbantransit.constants import LAST_STOP, WALK_SPEED
 from urbantransit.utils.logging import transitlog
 from urbantransit.utils.time import DayTime
 
@@ -70,6 +70,7 @@ class TransitGraph:
         self.edge_start = None  # node -> first transfer (numpy)
         self.edge_count = None  # node -> number of transfers (list)
         self.edge_targets = None  # transfer -> target node (numpy)
+        self.edge_times = None  # transfer -> transfer time in seconds (numpy)
 
         # search state
         self.search_results = {}  # node: (timepoint, transfer round)
@@ -180,19 +181,24 @@ class TransitGraph:
 
     def make_edges(self, transfers: pd.DataFrame):
         """Transfer edges from the compact transfers dataframe (Transfers.data),
-        sorted by source node: from arrival nodes to departure nodes."""
+        sorted by source node: from arrival nodes to departure nodes, with
+        their transfer time: the walking time (to_walk), at least
+        min_transfer."""
         to_line, n_targets = _flat_lists(transfers["to_line_gid"])
         to_seq, _ = _flat_lists(transfers["to_stop_sequence"])
+        walk, _ = _flat_lists(transfers["to_walk"])
         source = np.repeat(
             self.node_ids(transfers["line_gid"], transfers["stop_sequence"]),
             n_targets,
         )
         target = self.node_ids(to_line.astype("uint64"), to_seq)
+        transfer = np.maximum(walk, self.transfers.min_transfer)
         keep = (source >= 0) & (target >= 0)
-        source, target = source[keep], target[keep]
+        source, target, transfer = source[keep], target[keep], transfer[keep]
 
         order = np.argsort(source, kind="stable")
         source, target = source[order], target[order]
+        self.edge_times = transfer[order]
         nodes = np.arange(len(self.last_node))
         self.edge_start = np.searchsorted(source, nodes, side="left")
         self._edge_count = (
@@ -324,23 +330,23 @@ class TransitGraph:
     def round_transfers(self, end_time: int) -> list:
         """Boardings of the next round: for all transfers of the nodes reached
         in this round, the first departure of the target node at or after the
-        arrival + min_transfer, if it is before end_time. Keeps the earliest
+        arrival + transfer time, if it is before end_time. Keeps the earliest
         trip of each target node."""
 
         node = np.array(self._pending_nodes, dtype="int64")
         arrival = np.array(self._pending_arrivals, dtype="int64")
         self._pending_nodes, self._pending_arrivals = [], []
 
-        threshold = arrival + self.transfers.min_transfer
-        keep = threshold <= end_time
-        node, threshold = node[keep], threshold[keep]
+        # transfer times are at least min_transfer
+        keep = arrival + self.transfers.min_transfer <= end_time
+        node, arrival = node[keep], arrival[keep]
         if len(node) == 0:
             return []
 
         count = self._edge_count[node]
         edges = _ranges(self.edge_start[node], count)
         target = self.edge_targets[edges]
-        threshold = np.repeat(threshold, count)
+        threshold = np.repeat(arrival, count) + self.edge_times[edges]
 
         found = np.searchsorted(self.departure_keys, target * self.step + threshold)
         departure = self.departure_keys[found] - target * self.step
@@ -377,7 +383,7 @@ class TransitGraph:
         start: DayTime,
         max_travel: int,
         start_distance: int,
-        speed: float = 1.1,
+        speed: float = WALK_SPEED,
         max_transfers: int = 4,
     ) -> gpd.GeoDataFrame:
         """Compute the shortest reachable path from a start point.

@@ -6,6 +6,7 @@ import pyarrow as pa
 from pyproj import CRS
 from sklearn.cluster import DBSCAN
 
+from ..constants import WALK_SPEED
 from ..utils.time import WEEKDAYS, DayTime, day_from_seconds, seconds_to_text
 from .agencies import Agencies
 from .lines import Lines
@@ -204,18 +205,29 @@ class Transit:
 
     # ----------------------------------------------------------------------
     # transfers functions
-    def add_transfers(self, min_transfer: int, max_transfer: int, dist: DISTANCE_TYPE):
+    def add_transfers(
+        self,
+        min_transfer: int,
+        max_transfer: int,
+        dist: DISTANCE_TYPE,
+        speed: float = WALK_SPEED,
+    ):
         """Build transfer metadata for the current network.
 
         Parameters
         ----------
         min_transfer : int
-            Minimum transfer waiting time in seconds.
+            Minimum transfer time in seconds. A transfer takes the walking
+            time between the two stops, or min_transfer if it is longer.
         max_transfer : int
-            Maximum transfer waiting time in seconds.
+            Maximum waiting time in seconds, after the transfer time, for at
+            least one trip: pairs of lines that never connect within it are
+            not kept.
         dist : DISTANCE_TYPE
             Transfer distance threshold, expressed either as a number or as a
             route-type mapping.
+        speed : float, default=1.1
+            Walking speed in metres (CRS units) per second, about 4 km/h.
 
         Notes
         -----
@@ -223,7 +235,7 @@ class Transit:
         and graph traversal computations.
         """
         self.transfers = Transfers.from_lines(
-            self.lines.data, min_transfer, max_transfer, dist, self.crs
+            self.lines.data, min_transfer, max_transfer, dist, self.crs, speed
         )
 
     # ----------------------------------------------------------------------
