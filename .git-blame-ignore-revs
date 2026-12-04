@@ -1,0 +1,6 @@
+# Formatting-only commits, skipped by git blame:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub skips them automatically)
+
+# Format code with ruff
+836ade445229f138907350369799873b5c24458f
