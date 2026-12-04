@@ -238,6 +238,17 @@ class TransitGraph:
 
         for index in stop_sequences:
             node = (line_id, index)
+
+            # times only increase along a trip: once it reaches a stop after
+            # end_time, the rest of the line is out of the search
+            if index == start:
+                if self.departures[node][timepoint] > end_time:
+                    break
+            else:
+                arrival = int(self.arrivals[node][timepoint])
+                if arrival > end_time:
+                    break
+
             # node already reached with an earlier or equal trip
             reached = self.is_node_in_path(line_id, index, timepoint)
             if not reached:
@@ -250,7 +261,7 @@ class TransitGraph:
                 done = self.transferred.get(node)
                 if done is None or timepoint < done:
                     self.transferred[node] = timepoint
-                    results.extend(self.node_transfers(node, timepoint, end_time))
+                    results.extend(self.node_transfers(node, arrival, end_time))
 
             # the rest of the line was scanned with an earlier or equal trip
             if reached:
@@ -258,12 +269,12 @@ class TransitGraph:
 
         return results
 
-    def node_transfers(self, node, timepoint, end_time) -> list:
-        """Lines to visit next from an arrival node, reached on trip timepoint"""
+    def node_transfers(self, node, arrival, end_time) -> list:
+        """Lines to visit next from an arrival node, reached at arrival time"""
         targets = self.edges.get(node)
         if not targets:
             return []
-        threshold = int(self.arrivals[node][timepoint]) + self.transfers.min_transfer
+        threshold = arrival + self.transfers.min_transfer
         results = []
         for target in targets:
             new_line = self.parse_transfer(target, threshold, end_time)
@@ -271,12 +282,22 @@ class TransitGraph:
                 results.append(new_line)
         return results
 
+    @staticmethod
+    def earliest_boardings(boardings) -> list:
+        """Keep the earliest trip (timepoint) of each boarding node: a later
+        trip from the same node reaches nothing earlier."""
+        best = {}
+        for node, timepoint in boardings:
+            if timepoint < best.get(node, timepoint + 1):
+                best[node] = timepoint
+        return list(best.items())
+
     def _shortest_distance(self, sources, max_transfers, end_time):
         # iterate for each transfer round
         for t in range(max_transfers + 1):
             # parse lines independtly and chain their transfers
             transfers = [self.parse_line(line, t, end_time) for line in sources]
-            sources = list(itertools.chain(*transfers))
+            sources = self.earliest_boardings(itertools.chain(*transfers))
             transitlog.info(f"transfer round {t} : {len(sources)} transfers")
 
     def shortest_distance(
@@ -342,5 +363,7 @@ class TransitGraph:
         self.transferred = {}
 
         self._shortest_distance(sources, max_transfers, end_time)
+        if not self.search_results:
+            return self.empty_results()
 
         return self.format_results(start, end_time)

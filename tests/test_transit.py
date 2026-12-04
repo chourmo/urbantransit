@@ -292,7 +292,11 @@ def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
     # line L: stops 0, 1 and its last stop; a transfer from stop 1 to line M
     graph.line_cache = {"L": 1}
     graph.arrivals = {("L", 1): np.array([100]), ("L", LAST_STOP): np.array([200])}
-    graph.departures = {("M", 0): np.array([150, 400])}
+    graph.departures = {
+        ("L", 0): np.array([0]),
+        ("L", 1): np.array([110]),
+        ("M", 0): np.array([150, 400]),
+    }
     graph.edges = {("L", 1): [("M", 0)]}
     graph.search_results, graph.transferred = {}, {}
 
@@ -318,3 +322,13 @@ def test_shortest_distance_across_the_end_of_the_week(transit_dir):
         s1.x, s1.y, DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100
     )
     assert len(results) > 0
+
+
+def test_earliest_boardings_keeps_the_earliest_trip_of_each_node():
+    from urbantransit.graph import TransitGraph
+
+    boardings = [(("L", 2), 5), (("M", 0), 1), (("L", 2), 3), (("L", 2), 4)]
+    assert sorted(TransitGraph.earliest_boardings(boardings)) == [
+        (("L", 2), 3),
+        (("M", 0), 1),
+    ]
