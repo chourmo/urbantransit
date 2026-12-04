@@ -34,12 +34,16 @@ def match_all(left, right):
 
 def stop_ids(path) -> dict:
     data = Stops.from_parquet(path).data
-    return dict(zip(data.index.astype(object), data["stop_id"].astype(str)))
+    return dict(
+        zip(data.index.astype(object), data["stop_id"].astype(str), strict=True)
+    )
 
 
 def route_names(path) -> dict:
     data = Lines.from_parquet(path).data
-    return dict(zip(data["route_gid"].astype(object), data["name"].astype(str)))
+    return dict(
+        zip(data["route_gid"].astype(object), data["name"].astype(str), strict=True)
+    )
 
 
 def test_same_feed_with_other_ids_matches_everything(tmp_path):
@@ -52,7 +56,8 @@ def test_same_feed_with_other_ids_matches_everything(tmp_path):
     assert len(stops) == 8
     lid, rid = stop_ids(left), stop_ids(right)
     assert all(
-        lid[a] == rid[b] for a, b in zip(stops.stop_gid_left, stops.stop_gid_right)
+        lid[a] == rid[b]
+        for a, b in zip(stops.stop_gid_left, stops.stop_gid_right, strict=True)
     )
     assert (stops["distance"] == 0).all()
 
@@ -61,7 +66,7 @@ def test_same_feed_with_other_ids_matches_everything(tmp_path):
     lname, rname = route_names(left), route_names(right)
     assert all(
         lname[a] == rname[b]
-        for a, b in zip(routes.route_gid_left, routes.route_gid_right)
+        for a, b in zip(routes.route_gid_left, routes.route_gid_right, strict=True)
     )
 
 
@@ -78,7 +83,8 @@ def test_stops_with_same_name_and_place_are_told_apart_by_stop_id(tmp_path):
 
     lid, rid = stop_ids(left), stop_ids(right)
     pairs = {
-        lid[a]: rid[b] for a, b in zip(matches.stop_gid_left, matches.stop_gid_right)
+        lid[a]: rid[b]
+        for a, b in zip(matches.stop_gid_left, matches.stop_gid_right, strict=True)
     }
     assert pairs["S1"] == "S1" and pairs["S1b"] == "S1b"
     assert len(matches) == 9
@@ -99,6 +105,7 @@ def test_renamed_route_is_matched_by_its_stops(tmp_path):
             matches.route_gid_right,
             matches.same_name,
             matches.jaccard,
+            strict=True,
         )
     }
     assert pairs == {"A": ("A2", False, 1.0), "B": ("B", True, 1.0)}
@@ -150,4 +157,4 @@ def test_one_to_one_takes_the_next_free_candidate():
     # b's best candidate x is taken by a: b gets its next candidate y
     pairs = pd.DataFrame({"l": ["a", "b", "b"], "r": ["x", "x", "y"]})
     kept = _one_to_one(pairs, "l", "r")
-    assert list(zip(kept["l"], kept["r"])) == [("a", "x"), ("b", "y")]
+    assert list(zip(kept["l"], kept["r"], strict=True)) == [("a", "x"), ("b", "y")]

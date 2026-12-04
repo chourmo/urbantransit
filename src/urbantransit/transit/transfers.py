@@ -10,8 +10,8 @@ import pyarrow.parquet as pq
 from geometryhelpers import first_point, last_point, pairs
 from pyproj import CRS
 
-from .lines import to_stop_sequence
 from ..utils.logging import transitlog
+from .lines import to_stop_sequence
 
 DISTANCE_TYPE = float | pd.Series | dict[str, float]
 
@@ -149,7 +149,8 @@ class Transfers:
 
     @staticmethod
     def _drop_by_time(pairs: pd.DataFrame, max_transfer: int) -> pd.DataFrame:
-        """Drop transfers pairs if source and target timetables do no match, within min_transfer and max_transfer times"""
+        """Drop transfers pairs if source and target timetables do not match,
+        within min_transfer and max_transfer times"""
 
         df = pairs.copy()
 
@@ -183,11 +184,13 @@ class Transfers:
 
     @staticmethod
     def map_distance(df: pd.DataFrame, distance: DISTANCE_TYPE) -> pd.Series:
-        """Return a distance column from distance argument, use maximum distance for missing route_types
+        """Return a distance column from distance argument, use maximum distance
+        for missing route_types
 
         Arguments :
             distance:
-                dictionary of distances by route_type or integer distance, in projected crs units
+                dictionary of distances by route_type or integer distance, in
+                projected crs units
 
             Returns:
                 a Series of distances"""
@@ -259,7 +262,7 @@ class Transfers:
         table = table.replace_schema_metadata(metadata)
         pq.write_table(table, Path(path) / self.FILE)
 
-    # -----------------------------------------------------------------------------------
+    # --------------------------------------------------------------------------------
 
     def expand_transfers(self, lines: pd.DataFrame) -> pd.DataFrame:
         """Return a DataFrame of all transfer pairs with timetable information"""

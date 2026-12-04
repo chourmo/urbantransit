@@ -64,7 +64,8 @@ class Transit:
             transfer_crs = self.transfers.crs
             if CRS.from_user_input(line_crs) != CRS.from_user_input(transfer_crs):
                 raise ValueError(
-                    f"CRS mismatch: lines CRS is '{line_crs}' but transfers CRS is '{transfer_crs}'"
+                    f"CRS mismatch: lines CRS is '{line_crs}' but transfers CRS "
+                    f"is '{transfer_crs}'"
                 )
 
         if line_crs != stop_crs:
@@ -269,7 +270,8 @@ class Transit:
         return df
 
     def stop_statistics(self, cutoff_hour=None):
-        """return stop statistics per day: first and last time, number of trips. First time after cutoff hour (i.e. start at 3 AM)"""
+        """Return stop statistics per day: first and last time, number of trips.
+        First time after cutoff hour (i.e. start at 3 AM)"""
 
         if not (
             cutoff_hour is None
@@ -302,7 +304,7 @@ class Transit:
         else:
             start = cutoff_hour * 3600
             end = 3600 * (24 * 7 + cutoff_hour)
-            day_min = dict(zip(WEEKDAYS, range(start, end, 3600 * 24)))
+            day_min = dict(zip(WEEKDAYS, range(start, end, 3600 * 24), strict=True))
             expanded["_cutoff"] = expanded["day"].map(day_min)
 
             # separate stats for times above and below cutoff
@@ -343,7 +345,8 @@ class Transit:
         return stats
 
     def clusters(self, max_distance: int, min_samples: int) -> pd.DataFrame:
-        """Return polygon with clusters of stops, within max_distance and min_samples size"""
+        """Return polygon with clusters of stops, within max_distance and
+        min_samples size"""
 
         line_stops = self.lines.line_stops(geometry=True)[
             ["geometry", "route_gid", "stop_gid"]

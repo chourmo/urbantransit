@@ -412,7 +412,10 @@ class GTFStoParquet:
         column: str | None = None,
         seed=None,
     ) -> tuple[pd.DataFrame | pd.Series, pd.Series]:
-        """Append other to df, renumber indices of other to avoid collisions, return new dataframe or series and the mapping from old to new indices for other"""
+        """Append other to df, renumbering indices of other to avoid collisions.
+
+        Return the new dataframe or series and the mapping from old to new
+        indices for other."""
 
         new_other = other.copy()
 
@@ -442,7 +445,8 @@ class GTFStoParquet:
         return result, mapper
 
     def merge(self, other: "GTFStoParquet") -> None:
-        """Merge another GTFStoParquet object into this one, renumbering ids to avoid collisions"""
+        """Merge another GTFStoParquet object into this one, renumbering ids to
+        avoid collisions"""
 
         seed = getattr(self, "_rng", None)
 
@@ -745,7 +749,8 @@ class GTFStoParquet:
     def parse_shapes(
         self, parser: GTFSParser, shape_ids: pd.Series = None
     ) -> pd.DataFrame:
-        """Parse shapes.txt, fill optional shape_dist, select subset of shape_ids if specified, pack in ListArrays and create geometry"""
+        """Parse shapes.txt, fill optional shape_dist, select subset of shape_ids
+        if specified, pack in ListArrays and create geometry"""
 
         shapes = parser.get_shapes()
         if shapes.empty:
@@ -789,7 +794,8 @@ class GTFStoParquet:
 
     @staticmethod
     def normalize_sequence(sequence: pd.DataFrame) -> pd.DataFrame:
-        """Update stop_sequences to normalized form : starts at 0, increment by 1, last stop is 65535."""
+        """Update stop_sequences to normalized form: starts at 0, increment by 1,
+        last stop is 65535."""
         df = sequence.to_frame("seqid").copy()
         df["seq"] = 1
         df["seq"] = df.groupby("seqid")["seq"].cumsum() - 1
@@ -800,7 +806,8 @@ class GTFStoParquet:
 
     @staticmethod
     def to_seconds(df):
-        """Return seconds from midnight for a time string in the format HH:MM:SS or H:MM:SS. Handle times higher than 24:00:00."""
+        """Return seconds from midnight for a time string in the format HH:MM:SS
+        or H:MM:SS. Handle times higher than 24:00:00."""
         array = pa.array(df, from_pandas=True, type=pa.string())
 
         # first 0 is optional per spec, force to 8 caracters
@@ -874,7 +881,7 @@ class GTFStoParquet:
             new_gids = pd.util.hash_pandas_object(remap_df, index=False).astype(
                 "uint64[pyarrow]"
             )
-            remap = dict(zip(bad_line_gids, new_gids))
+            remap = dict(zip(bad_line_gids, new_gids, strict=True))
             lines.loc[conflict, "line_gid"] = lines.loc[conflict, "line_gid"].map(remap)
 
         return lines
@@ -1188,7 +1195,8 @@ class GTFStoParquet:
         # case 1 : distance is na, set to invalid
         m1 = distance.isna()
 
-        # case 2 : sequence is neither 0 or last point, compare to previous and next distance
+        # case 2 : sequence is neither 0 or last point, compare to previous and
+        # next distance
         m2 = (sequence.between(0, LAST_STOP, "neither")) & ((mask_next) | (mask_prev))
 
         # case 3 : first point and next distance lower
@@ -1231,7 +1239,8 @@ class GTFStoParquet:
         return stops
 
     def parse_stoptimes(self, parser: GTFSParser, trip_ids: pd.Series) -> pd.DataFrame:
-        """Parse Stop Times whose trips_ids are in trip_ids, add seq_id normalize headsign, stop_sequence and shape_dist"""
+        """Parse Stop Times whose trips_ids are in trip_ids, add seq_id, normalize
+        headsign, stop_sequence and shape_dist"""
 
         stops = parser.get_stoptimes()
 
@@ -1262,7 +1271,8 @@ class GTFStoParquet:
 
     @staticmethod
     def geoms_from_shapes(lines: pd.DataFrame, shapes: pd.DataFrame) -> pd.DataFrame:
-        """Return the arc geometries from shapes, for arcs with shape_id and shape_distances"""
+        """Return the arc geometries from shapes, for arcs with shape_id and
+        shape_distances"""
 
         df = pd.merge(
             lines,
@@ -1326,7 +1336,8 @@ class GTFStoParquet:
 
         # add geometries without shape_ids or shapes dataframe
         if len(arcs.loc[mask]) > 0:
-            # if previous arc has geometry, use it as from point, else use from_stop geometry
+            # if previous arc has geometry, use it as from point, else use
+            # from_stop geometry
             if "geometry" in arcs.columns:
                 prev_mask = (
                     (mask)

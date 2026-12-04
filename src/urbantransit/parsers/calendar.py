@@ -73,7 +73,7 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
         calendar = calendar.drop(columns=["_shift", "start_date", "end_date", "days"])
 
         calendar["_dayofweek"] = calendar["date"].dt.dayofweek
-        day_map = {num: day for num, day in zip(range(7), self.WEEKDAYS)}
+        day_map = {num: day for num, day in zip(range(7), self.WEEKDAYS, strict=True)}
         calendar["_dayofweek"] = calendar["_dayofweek"].map(day_map)
 
         mask = pd.Series(False, index=calendar.index)
@@ -82,7 +82,8 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
         calendar = calendar.loc[mask, ["service_id", "date"]]
 
         transitlog.info(
-            f"{self.base_name} : Calendar from {calendar['date'].dt.date.min()} to {calendar['date'].dt.date.max()}"
+            f"{self.base_name} : Calendar from {calendar['date'].dt.date.min()} "
+            f"to {calendar['date'].dt.date.max()}"
         )
 
         return calendar
@@ -97,7 +98,8 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
         return mask.any()
 
     def fix_start_end_dates(self) -> pd.DataFrame | None:
-        """Validate that start_date is before end_date, reverse start and end dates if not"""
+        """Validate that start_date is before end_date, reverse start and end
+        dates if not"""
 
         if self.data is None:
             return None

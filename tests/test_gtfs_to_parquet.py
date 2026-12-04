@@ -27,7 +27,7 @@ def first_departures(lines: pd.DataFrame, route_name: str) -> dict:
     first = df.loc[df.groupby("line_gid")["stop_sequence"].idxmin()]
     return {
         gid: sorted(t - MONDAY_8H for t in deps if t < 24 * 3600)
-        for gid, deps in zip(first["line_gid"], first["departure"])
+        for gid, deps in zip(first["line_gid"], first["departure"], strict=True)
     }
 
 
@@ -140,7 +140,10 @@ def test_real_feed_conversion(tmp_path):
 
 
 # ------------------------------------------------------- weeks with fewer days
-CALENDAR = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+CALENDAR = (
+    "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+    "start_date,end_date\n"
+)
 
 
 def departure_days(feed) -> set[int]:
@@ -224,7 +227,7 @@ def test_unsorted_stop_times(tmp_path, feed):
 
     def summary(lines):
         df = lines.assign(n=lines["departure"].map(len))
-        return sorted(zip(df["name"], df["stop_sequence"], df["n"]))
+        return sorted(zip(df["name"], df["stop_sequence"], df["n"], strict=True))
 
     header, *rows = FILES["stop_times.txt"].strip().split("\n")
     variants = {

@@ -125,7 +125,8 @@ class TransitGraph:
         )
 
     def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
-        """convert results to dataframe with line_gid and stop_sequence index, transfer, time and geometry columns"""
+        """Convert results to a dataframe with line_gid and stop_sequence index,
+        transfer, time and geometry columns."""
 
         df = pd.Series(self.search_results)
         df = pd.DataFrame(
@@ -202,7 +203,8 @@ class TransitGraph:
             # add this node to results
             self.search_results[(line_id, index)] = (timepoint, transfer_round)
 
-            # do not look for transfers for first point to use at least one arc on a line
+            # do not look for transfers for first point, to use at least one
+            # arc on a line
             if index == start:
                 continue
 
@@ -290,7 +292,8 @@ class TransitGraph:
             self.line_cache = self.nodes = self.edges = None
             return self.empty_results()
 
-        self.search_results = {}  # node:(timepoint, transfer round) with lowest timepoint
+        # node: (timepoint, transfer round) with lowest timepoint
+        self.search_results = {}
 
         self._shortest_distance(sources, max_transfers, end_time)
 

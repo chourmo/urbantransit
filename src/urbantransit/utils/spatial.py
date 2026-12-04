@@ -171,12 +171,14 @@ def pairs(
         distance : int or column name in origins of distances, in origin crs units
         right : optional GeoDataFrame of destination. If None, use origin
         right_distance : optional column name in destination to use as distance
-        filter_distance : optional, if max_distance and destination_distance are column name, use 'lowest' or 'highest' value
+        filter_distance : optional, if max_distance and destination_distance are
+            column name, use 'lowest' or 'highest' value
         drop_same : optional column name, drop identical values
         prefix: string added as prefix to destination column names
         line_geometry: boolean, add a linestring between pairs, with origin crs
 
-    Returns : a GeoDataframe with from and to stops, from and to point geometries and distance columns"""
+    Returns : a GeoDataframe with from and to stops, from and to point
+    geometries and distance columns"""
 
     if not isinstance(left, gpd.GeoDataFrame):
         raise TypeError("origin must be a GeoDataframe")

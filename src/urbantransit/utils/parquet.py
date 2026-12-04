@@ -69,11 +69,13 @@ def read_metadata(
         raise TypeError("Parquet UrbanTransit metadata has an invalid week")
     if year is not None and year != metadata_year:
         raise ValueError(
-            f"Requested year {year} does not match Parquet metadata year {metadata_year}"
+            f"Requested year {year} does not match Parquet metadata year "
+            f"{metadata_year}"
         )
     if week is not None and week != metadata_week:
         raise ValueError(
-            f"Requested week {week} does not match Parquet metadata week {metadata_week}"
+            f"Requested week {week} does not match Parquet metadata week "
+            f"{metadata_week}"
         )
 
     return metadata_year, metadata_week

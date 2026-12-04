@@ -308,7 +308,8 @@ class GTFSParser:
         return values.min().normalize(), values.max().normalize()
 
     def calendar_statistics(self):
-        """return a dataframe with number of unique days in week and number of trips for each week and year"""
+        """Return a dataframe with the number of unique days in week and number
+        of trips for each week and year"""
         calendars = self.merged_calendars()
         trips = self.get_trips().data[["service_id", "trip_id"]]
 
@@ -450,7 +451,8 @@ class GTFSParser:
         return array.combine_chunks().to_pandas(types_mapper=pd.ArrowDtype)
 
     def update(self, mapper: dict[str, Any]):
-        """Update file in zip or directory based on on a dict of filename : new dataframe"""
+        """Update file in zip or directory based on a dict of
+        filename: new dataframe"""
 
         if self.is_dir():
             for filename, parser in mapper.items():

@@ -167,7 +167,9 @@ def test_transfer_to_second_to_last_stop(tmp_path):
         (data["line_gid"].map(names) == "A") & (data["to_line_gid"].map(names) == "B")
     ]
     # A arrives at S3 (node 2) and boards B at B3, its second-to-last stop
-    assert set(zip(data["stop_sequence"], data["to_stop_sequence"])) == {(2, 2)}
+    assert set(zip(data["stop_sequence"], data["to_stop_sequence"], strict=True)) == {
+        (2, 2)
+    }
 
 
 def test_old_lines_numbering_is_upgraded(transit_dir):

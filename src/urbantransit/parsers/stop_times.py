@@ -136,7 +136,8 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         df = df.loc[~(same_stop & same_seq).astype(bool)].copy()
         if len(df) != ref_length:
             transitlog.info(
-                f"{self.base_name} : {ref_length - len(df)} identical consecutive stop_id dropped"
+                f"{self.base_name} : {ref_length - len(df)} identical "
+                "consecutive stop_id dropped"
             )
 
         self.data = df

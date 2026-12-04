@@ -10,7 +10,8 @@ from .parsers import GTFSParser, GTFStoParquet
 from .transit import Agencies, Lines, Stops
 from .utils.logging import transitlog
 
-# This file contains utilities to process GTFS files, including cleaning and parsing them concurrently.
+# Utilities to process GTFS files, including cleaning and parsing them
+# concurrently.
 # ---------------------------------------------------
 # top level functions
 
@@ -133,7 +134,9 @@ def parse_gtfs_folder(
     if seed is None:
         seeds = {fp: None for fp in files}
     else:
-        seeds = dict(zip(files, np.random.SeedSequence(seed).spawn(len(files))))
+        seeds = dict(
+            zip(files, np.random.SeedSequence(seed).spawn(len(files)), strict=True)
+        )
 
     def _parse_one(filepath: Path):
         transitlog.info(f"Parsing {filepath.name}")
@@ -194,7 +197,7 @@ def _one_to_one(pairs: pd.DataFrame, left: str, right: str) -> pd.DataFrame:
     candidate is taken can still get its next one.
     """
     used_left, used_right, keep = set(), set(), []
-    for position, (a, b) in enumerate(zip(pairs[left], pairs[right])):
+    for position, (a, b) in enumerate(zip(pairs[left], pairs[right], strict=True)):
         if a not in used_left and b not in used_right:
             used_left.add(a)
             used_right.add(b)

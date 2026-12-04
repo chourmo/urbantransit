@@ -38,7 +38,8 @@ def random_ids(
 
     rng = np.random.default_rng(seed)
 
-    # create random integers of 1.5 * (size + excluded) to ensure we have enough unique values after exclusions
+    # create random integers of 1.5 * (size + excluded) to ensure we have
+    # enough unique values after exclusions
     random_ints = rng.integers(
         low, high, int(multiplier * (size + excluded.size)), dtype=np.int64
     )
@@ -82,7 +83,8 @@ def intersect_ids(
     drop_right: bool = True,
 ) -> tuple[pd.Series, pd.Series]:
     """
-    Return the subset of df1 and df2 where values in left_id and right_id columns both exists
+    Return the subset of df1 and df2 where values in left_id and right_id
+    columns both exist
 
     Arguments :
         df1, df2 :

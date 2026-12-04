@@ -21,7 +21,8 @@ class GTFSFileParser:
     ):
         """Init from a dataframe, drop columns not in spec or defaults
             - if is_required is True and df is None, raise an error
-            - if not required and df is None, return an empty dataframe with spec columns and defaults values
+            - if not required and df is None, return an empty dataframe with
+              spec columns and defaults values
             - check unicity of unique_id column if specified,
             - map boolean columns if specified,
             - set defaults values for missing columns
@@ -31,7 +32,8 @@ class GTFSFileParser:
             filename : GTFS name of a file, without .txt
             spec : dictionary of column name : Arrow Type
             defaults : optional defaults values column name : optional value
-            boolean_cols : optional dict of columns names to replace by optional booleans (True Value, False Value)
+            boolean_cols : optional dict of columns names to replace by
+                optional booleans (True Value, False Value)
             is_required : file must exist if True
             unique_id : optional column name that must exist and be unique in file
             file_type : str of file_type
