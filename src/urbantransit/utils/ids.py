@@ -42,9 +42,9 @@ def random_ids(
     random_ints = np.unique(random_ints)
     random_ints = np.delete(random_ints, np.where(np.isin(random_ints, excluded)))
 
-    # select unique random integers of the requested size
+    # not enough distinct values drawn (small range): draw twice as many
     if random_ints.size < size:
-        random_ints = random_ints(
+        return random_ids(
             size,
             exclude=exclude,
             low=low,
@@ -52,7 +52,7 @@ def random_ids(
             seed=seed,
             multiplier=multiplier * 2,
         )
-        raise ValueError("Not enough unique integers generated after exclusions")
+    # select unique random integers of the requested size
     return pa.array(rng.choice(random_ints, size=size, replace=False))
 
 
