@@ -44,22 +44,19 @@ class TransportDataGouv:
 
     Parameters
     ----------
-    folder : Path or string
-        Destination folder for downloaded files, created if needed.
     timeout : float
         Network timeout in seconds.
 
     Examples
     --------
-    >>> api = TransportDataGouv("data")
-    >>> api.download(aom="Île-de-France Mobilités", format="GTFS")
-    >>> api.download(region="Bretagne", format="GTFS")
-    >>> await api.download_async(region="Bretagne", format="GTFS")  # in async code
-    >>> api.download(aom="287500078", format="GTFS", title="métro")
+    >>> api = TransportDataGouv()
+    >>> api.download("data", aom="Île-de-France Mobilités", format="GTFS")
+    >>> api.download("data", region="Bretagne", format="GTFS")
+    >>> await api.download_async("data", region="Bretagne", format="GTFS")  # async
+    >>> api.download("data", aom="287500078", format="GTFS", title="métro")
     """
 
-    def __init__(self, folder=".", timeout: float = 60):
-        self.folder = Path(folder)
+    def __init__(self, timeout: float = 60):
         self.timeout = timeout
         self._datasets: dict[str, list[dict]] = {}
         self._aoms: list[dict] | None = None
@@ -234,6 +231,7 @@ class TransportDataGouv:
 
     async def download_async(
         self,
+        folder,
         resources: pd.DataFrame | None = None,
         overwrite: bool = False,
         max_concurrent: int = 5,
@@ -243,6 +241,8 @@ class TransportDataGouv:
 
         Parameters
         ----------
+        folder : Path or string
+            Destination folder for downloaded files, created if needed.
         resources : DataFrame, optional
             Result of `search` (possibly further filtered). If None, `search`
             is called with `criteria`.
@@ -258,11 +258,12 @@ class TransportDataGouv:
         elif criteria:
             raise ValueError("Pass either resources or search criteria, not both")
 
-        self.folder.mkdir(parents=True, exist_ok=True)
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
         sem = asyncio.Semaphore(max(1, max_concurrent))
 
         async def fetch(row) -> Path:
-            path = self.folder / self._filename(row)
+            path = folder / self._filename(row)
             if path.exists() and not overwrite:
                 transitlog.info("Skipping existing %s", path.name)
                 return path
