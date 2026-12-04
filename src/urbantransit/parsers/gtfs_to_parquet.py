@@ -19,7 +19,13 @@ from geometryhelpers import (
     last_point,
 )
 
-from urbantransit.utils.ids import hash_ids, intersect_ids, random_ids, renumber_ids
+from urbantransit.utils.ids import (
+    hash_ids,
+    intersect_ids,
+    map_ids,
+    random_ids,
+    renumber_ids,
+)
 from urbantransit.utils.logging import transitlog
 from urbantransit.utils.parquet import add_metadata
 
@@ -432,7 +438,7 @@ class GTFStoParquet:
             result = pd.concat([df, other], ignore_index=False)
             return result, mapper
 
-        remap = remap.map(mapper).fillna(remap)
+        remap = map_ids(remap, mapper)
 
         if column is None:
             new_other.index = remap.values
@@ -466,9 +472,7 @@ class GTFStoParquet:
                 f"Renumbering {len(agency_mapper)} agency values to avoid collisions"
             )
             for frame in (other_stops, other_routes, other_lines):
-                frame["agency_gid"] = (
-                    frame["agency_gid"].map(agency_mapper).fillna(frame["agency_gid"])
-                )
+                frame["agency_gid"] = map_ids(frame["agency_gid"], agency_mapper)
 
         self.stops, stop_mapper = self._merge_file(self.stops, other_stops, seed=seed)
         self.routes, route_mapper = self._merge_file(
@@ -480,24 +484,14 @@ class GTFStoParquet:
             transitlog.info(
                 f"Renumbering {len(stop_mapper)} stop values to avoid collisions"
             )
-            other_lines["from_stop"] = (
-                other_lines["from_stop"]
-                .map(stop_mapper)
-                .fillna(other_lines["from_stop"])
-            )
-            other_lines["to_stop"] = (
-                other_lines["to_stop"].map(stop_mapper).fillna(other_lines["to_stop"])
-            )
+            other_lines["from_stop"] = map_ids(other_lines["from_stop"], stop_mapper)
+            other_lines["to_stop"] = map_ids(other_lines["to_stop"], stop_mapper)
 
         if len(route_mapper) > 0:
             transitlog.info(
                 f"Renumbering {len(route_mapper)} route values to avoid collisions"
             )
-            other_lines["route_gid"] = (
-                other_lines["route_gid"]
-                .map(route_mapper)
-                .fillna(other_lines["route_gid"])
-            )
+            other_lines["route_gid"] = map_ids(other_lines["route_gid"], route_mapper)
 
         self.lines, _ = self._merge_file(
             self.lines, other_lines, column="line_gid", seed=seed
@@ -882,7 +876,9 @@ class GTFStoParquet:
                 "uint64[pyarrow]"
             )
             remap = dict(zip(bad_line_gids, new_gids, strict=True))
-            lines.loc[conflict, "line_gid"] = lines.loc[conflict, "line_gid"].map(remap)
+            lines.loc[conflict, "line_gid"] = map_ids(
+                lines.loc[conflict, "line_gid"], remap
+            )
 
         return lines
 

@@ -12,8 +12,10 @@ __all__ = [
     "first_point",
     "geographic_distance",
     "hash_ids",
+    "id_array",
     "intersect_ids",
     "last_point",
+    "map_ids",
     "pairs",
     "pythagore_distance",
     "radian_to_degree",
@@ -25,7 +27,9 @@ __all__ = [
 from .ids import (
     filter_ids,
     hash_ids,
+    id_array,
     intersect_ids,
+    map_ids,
     random_ids,
     renumber_ids,
 )

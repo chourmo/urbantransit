@@ -6,14 +6,9 @@ import pytest
 from conftest import WEEK, YEAR
 
 from urbantransit.parsers import GTFStoParquet
+from urbantransit.utils.ids import id_array as ids
 
 MONDAY_8H = 8 * 3600
-
-
-def ids(series) -> np.ndarray:
-    """uint64 ids as numpy: comparing a uint64[pyarrow] Series with a Python
-    int above 2**63 raises OverflowError in pandas / pyarrow."""
-    return np.asarray(series, dtype="uint64")
 
 
 @pytest.fixture
@@ -350,3 +345,22 @@ def test_no_warning_when_all_services_are_known(feed_dir, caplog):
     with caplog.at_level(logging.WARNING, logger="GTFS"):
         GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
     assert "trips dropped" not in caplog.text
+
+
+def test_merge_renumbers_colliding_stop_ids(feed_dir):
+    # same feed, same seed: every stop id of second collides with first
+    first = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, seed=1)
+    second = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, seed=1)
+    assert set(ids(first.stops.index)) == set(ids(second.stops.index))
+
+    first.merge(second)
+
+    stop_gids = ids(first.stops.index)
+    assert len(stop_gids) == 16 and len(np.unique(stop_gids)) == 16
+    # every arc of both feeds points to an existing stop, ids stay exact
+    for column in ("from_stop", "to_stop"):
+        assert first.lines[column].dtype == "uint64[pyarrow]"
+        assert np.isin(ids(first.lines[column]), stop_gids).all()
+    # the second feed's arcs use the renumbered stops: all 16 stops are used
+    used = np.union1d(ids(first.lines["from_stop"]), ids(first.lines["to_stop"]))
+    assert len(used) == 16

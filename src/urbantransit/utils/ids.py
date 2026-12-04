@@ -1,6 +1,66 @@
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
+
+# Ids (agency_gid, stop_gid, route_gid, line_gid...) are 64-bit unsigned
+# integers. Common pandas operations silently corrupt them or fail:
+# - float64 holds integers exactly only up to 2**53: a map with a dict, or a
+#   map leaving missing values, returns float64 and changes the ids;
+# - comparing with a Python int of 2**63 or more (==, isin with a list)
+#   raises OverflowError.
+# id_array and map_ids avoid both.
+ID_DTYPE = pd.ArrowDtype(pa.uint64())
+
+
+def id_array(values) -> np.ndarray:
+    """Ids as an exact numpy uint64 array.
+
+    ``values`` can be a Series or Index of any integer dtype (numpy, pyarrow
+    or object holding Python ints), an array or a list. Use it to compare
+    ids, or as the argument of ``isin``. Floats are refused: they can not
+    hold 64-bit ids exactly, so the ids are already wrong. Missing values are
+    refused too.
+    """
+    if isinstance(values, pd.Series | pd.Index) and pd.api.types.is_float_dtype(
+        values.dtype
+    ):
+        raise TypeError("ids must be integers, not floats")
+    array = np.asarray(values)
+    if array.size == 0:
+        return np.empty(0, dtype=np.uint64)
+    if pd.isna(array).any():
+        raise ValueError("ids must not be missing")
+    if array.dtype.kind == "f" or (
+        array.dtype == object and any(isinstance(v, float) for v in array)
+    ):
+        raise TypeError("ids must be integers, not floats")
+    return array.astype(np.uint64)
+
+
+def map_ids(ids, mapping, keep_unmapped: bool = True) -> pd.Series:
+    """Replace ids using mapping, exactly, as a uint64[pyarrow] Series.
+
+    ``mapping`` is a dict or a Series (index: old ids, values: new ids).
+    Ids without a match keep their value if ``keep_unmapped`` (the default),
+    else become missing. Unlike ``Series.map``, the result never goes
+    through float64, whatever the mapping type or missing matches.
+    """
+    if isinstance(mapping, dict):
+        old, new = list(mapping.keys()), list(mapping.values())
+    else:
+        old, new = mapping.index, mapping.to_numpy(dtype=object)
+    old = pa.array(id_array(old), type=pa.uint64())
+    new = pa.array(id_array(new), type=pa.uint64())
+
+    index = ids.index if isinstance(ids, pd.Series) else None
+    name = ids.name if isinstance(ids, pd.Series) else None
+    values = pa.array(id_array(ids), type=pa.uint64())
+
+    mapped = pc.take(new, pc.index_in(values, value_set=old))
+    if keep_unmapped:
+        mapped = pc.coalesce(mapped, values)
+    return pd.Series(mapped, index=index, name=name, dtype=ID_DTYPE)
 
 
 def random_ids(
