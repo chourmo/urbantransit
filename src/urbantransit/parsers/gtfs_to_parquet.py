@@ -838,18 +838,33 @@ class GTFStoParquet:
         return lines
 
     @staticmethod
-    def _list_series_to_matrix(series: pd.Series) -> np.ndarray:
-        """Convert a pd.Series of equal-length int ListArrays into a 2D
-        numpy array of shape (n_rows, list_length)."""
+    def _list_rows(series: pd.Series):
+        """Read rows of an int ListArray series as 2D numpy arrays.
+
+        The lists are converted to numpy once; the returned function takes
+        row positions whose lists have the same length (a line_gid group)
+        and returns an int64 array of shape (len(positions), list_length).
+        Much faster than selecting the rows in pandas for each group.
+        """
 
         pa_arr = series.array._pa_array
         if isinstance(pa_arr, pa.ChunkedArray):
             pa_arr = pa_arr.combine_chunks()
-        n = len(pa_arr)
-        if n == 0:
-            return np.empty((0, 0), dtype="int64")
         values = pc.list_flatten(pa_arr).to_numpy(zero_copy_only=False)
-        return values.reshape(n, len(values) // n).astype("int64")
+        values = values.astype("int64")
+        lengths = pc.fill_null(pc.list_value_length(pa_arr), 0)
+        offsets = np.concatenate(
+            ([0], np.cumsum(lengths.to_numpy(zero_copy_only=False)))
+        )
+
+        def rows(positions: np.ndarray) -> np.ndarray:
+            positions = np.asarray(positions)
+            if len(positions) == 0:
+                return np.empty((0, 0), dtype="int64")
+            width = offsets[positions[0] + 1] - offsets[positions[0]]
+            return values[offsets[positions][:, None] + np.arange(width)]
+
+        return rows
 
     @staticmethod
     def _content_order(lines: pd.DataFrame) -> np.ndarray:
@@ -868,14 +883,12 @@ class GTFStoParquet:
             if "_days" in lines.columns
             else np.zeros(len(lines), dtype="uint64")
         )
+        departure_rows = GTFStoParquet._list_rows(lines["departure"])
+        arrival_rows = GTFStoParquet._list_rows(lines["arrival"])
         groups = lines.groupby("line_gid", sort=False).indices
         for positions in groups.values():
-            departures = GTFStoParquet._list_series_to_matrix(
-                lines["departure"].iloc[positions]
-            )
-            arrivals = GTFStoParquet._list_series_to_matrix(
-                lines["arrival"].iloc[positions]
-            )
+            departures = departure_rows(positions)
+            arrivals = arrival_rows(positions)
             # np.lexsort sorts by the last key first
             keys = [days[positions]]
             keys += [arrivals[:, j] for j in reversed(range(arrivals.shape[1]))]
@@ -931,12 +944,14 @@ class GTFStoParquet:
 
         sub_line = np.empty(len(lines), dtype=np.int64)
 
-        for _, group in lines.groupby("line_gid", sort=False):
-            positions = group.index.to_numpy()
-            departures = GTFStoParquet._list_series_to_matrix(group["departure"])
-            arrivals = GTFStoParquet._list_series_to_matrix(group["arrival"])
+        departure_rows = GTFStoParquet._list_rows(lines["departure"])
+        arrival_rows = GTFStoParquet._list_rows(lines["arrival"])
+        # positions of each group in table order (lines has a RangeIndex)
+        for positions in lines.groupby("line_gid", sort=False).indices.values():
+            departures = departure_rows(positions)
+            arrivals = arrival_rows(positions)
 
-            n_rows = len(group)
+            n_rows = len(positions)
             assignment = np.empty(n_rows, dtype=np.int64)
 
             # last-assigned-trip arrival array for each currently open
