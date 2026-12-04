@@ -87,13 +87,13 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
 
         sequence = sequence.loc[sequence == 1]
         errors = len(sequence)
-        if errors > 0:
-            transitlog.info(
-                f'{self.base_name} : {errors} sequences with 1 stop removed'
-            )
-            df = df.loc[~df[sequence_id].isin(sequence.index)]
-
+        if errors == 0:
+            return None
+        transitlog.info(
+            f'{self.base_name} : {errors} sequences with 1 stop removed'
+        )
         self.data = df.loc[~df[sequence_id].isin(sequence.index)]
+        return None
 
     def drop_invalid_shapedist(self) -> None:
         """Replace shape_dist_traveled by na if non increasing values"""
@@ -111,9 +111,9 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
             & (df.shape_dist_traveled >= df.shape_dist_traveled.shift(-1))
         ).fillna(False).astype(bool)
 
-        err = len(df.loc[errors])
+        err = int(errors.sum())
         if err == 0:
-            return df
+            return None
         transitlog.info(
             f'{self.base_name} : {err} stop_times shape_dist are not increasing'
         )
