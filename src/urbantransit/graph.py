@@ -33,6 +33,8 @@ class TransitGraph:
         self.nodes = None
         self.edges = None
         self.search_results = {}
+        # arrival node: lowest timepoint whose transfers were looked for
+        self.transferred = {}
 
     def make_line_cache(self, lines: "Lines") -> dict:
         """return the maximum arc stop_sequence of each line"""
@@ -197,26 +199,30 @@ class TransitGraph:
         stop_sequences.append(LAST_STOP)
 
         for index in stop_sequences:
-            # node is already traversed
-            if self.is_node_in_path(line_id, index, timepoint):
+            node = (line_id, index)
+            # node already reached with an earlier or equal trip
+            reached = self.is_node_in_path(line_id, index, timepoint)
+            if not reached:
+                self.search_results[node] = (timepoint, transfer_round)
+
+            # no transfer from the boarding node, to use at least one arc on a
+            # line. A node can be reached first as a boarding node: its
+            # transfers are then looked for when a later scan rides through it.
+            if index != start:
+                done = self.transferred.get(node)
+                if done is None or timepoint < done:
+                    self.transferred[node] = timepoint
+                    if node in self.edges:
+                        for target, target_value in self.edges[node].items():
+                            new_line = self.parse_transfer(
+                                target, target_value, timepoint, end_time
+                            )
+                            if new_line is not None:
+                                results.append(new_line)
+
+            # the rest of the line was scanned with an earlier or equal trip
+            if reached:
                 break
-
-            # add this node to results
-            self.search_results[(line_id, index)] = (timepoint, transfer_round)
-
-            # do not look for transfers for first point, to use at least one
-            # arc on a line
-            if index == start:
-                continue
-
-            # find lines transfers from this node
-            if (line_id, index) in self.edges:
-                for target, target_value in self.edges[(line_id, index)].items():
-                    new_line = self.parse_transfer(
-                        target, target_value, timepoint, end_time
-                    )
-                    if new_line is not None:
-                        results.append(new_line)
 
         return results
 
@@ -297,6 +303,8 @@ class TransitGraph:
 
         # node: (timepoint, transfer round) with lowest timepoint
         self.search_results = {}
+        # arrival node: lowest timepoint whose transfers were looked for
+        self.transferred = {}
 
         self._shortest_distance(sources, max_transfers, end_time)
 

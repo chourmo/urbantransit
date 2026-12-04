@@ -279,3 +279,20 @@ def test_later_round_can_reach_a_node_on_an_earlier_trip():
     assert graph.is_node_in_path("L", 2, 5)
     assert graph.is_node_in_path("L", 2, 7)
     assert not graph.is_node_in_path("L", 3, 7)
+
+
+def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
+    from urbantransit.graph import TransitGraph
+
+    graph = TransitGraph(lines=None, transfers=None, crs="EPSG:2154")
+    # line L: stops 0, 1 and its last stop; a transfer from stop 1 to line M,
+    # catching M's trip 1 (departure 400) from L's trip 0
+    graph.line_cache = {"L": 1}
+    graph.edges = {("L", 1): {("M", 0): [[150, 400], [1]]}}
+    graph.search_results, graph.transferred = {}, {}
+
+    # boarded at stop 1 first: no transfer from the boarding stop
+    assert graph.parse_line((("L", 1), 0), 0, end_time=1000) == []
+    # boarded at stop 0 on the same trip: stop 1 is already reached, but its
+    # transfers must be looked for
+    assert graph.parse_line((("L", 0), 0), 0, end_time=1000) == [(("M", 0), 1)]
