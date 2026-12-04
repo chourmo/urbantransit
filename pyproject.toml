@@ -60,6 +60,16 @@ notebook = { cmd = "marimo edit notebooks/get_line_id.py", cwd = "." }
 
 [tool.pixi.feature.dev.dependencies]
 marimo = "*"
+pytest = ">=9.2.0,<10"
+
+[tool.pixi.feature.dev.tasks]
+test = "pytest"
+test-network = "pytest -m network"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: calls the real transport.data.gouv.fr and geo.api.gouv.fr APIs"]
 
 [tool.pixi.environments]
 default = { solve-group = "default" }
