@@ -48,6 +48,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parse.add_argument(
         "--workers", type=int, default=None, help="maximum parsing workers"
     )
+    parse.add_argument(
+        "--allow-partial-week",
+        action="store_true",
+        help="convert feeds whose validity period starts or ends during the week",
+    )
     parse.set_defaults(handler=_parse)
 
     return parser
@@ -82,6 +87,7 @@ def _parse(args: argparse.Namespace) -> int:
         year=args.year,
         week=args.week,
         max_workers=args.workers,
+        allow_partial_week=args.allow_partial_week,
     )
     if feed is None:
         raise ValueError(f"no GTFS feed could be parsed from {args.input}")

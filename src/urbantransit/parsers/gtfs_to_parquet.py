@@ -45,6 +45,13 @@ class GTFStoParquet:
         Week identifier associated with the feed.
     year : int
         Year associated with the feed.
+    raw : bool, default=False
+        Stop after parsing agencies, routes, stops and lines.
+    allow_partial_week : bool, default=False
+        The week must be fully inside the feed validity period (calendar,
+        calendar_dates and feed_info dates); days without service inside the
+        period are accepted. If True, convert a week cut by the start or end of
+        the period anyway, which gives a partial timetable.
 
     Attributes
     ----------
@@ -63,7 +70,13 @@ class GTFStoParquet:
     """
 
     def __init__(
-        self, path: str | Path, crs: str, week: int, year: int, raw: bool = False
+        self,
+        path: str | Path,
+        crs: str,
+        week: int,
+        year: int,
+        raw: bool = False,
+        allow_partial_week: bool = False,
     ):
         self.week = week
         self.year = year
@@ -73,15 +86,17 @@ class GTFStoParquet:
         self.name = self.path.stem
 
         parser = GTFSParser(self.path)
-        # validate that the week and year are present in the feed and have 7 valid days
+        # validate that the week and year are present in the feed
         calendar_stats = parser.calendar_statistics()
         if not (
             (calendar_stats.index.get_level_values("year") == year)
             & (calendar_stats.index.get_level_values("week") == week)
         ).any():
             raise ValueError(f"Week {week} and year {year} are not present in the feed")
-        if calendar_stats.loc[(year, week), "days_of_week"] != 7:
-            raise ValueError(f"Week {week} and year {year} do not have 7 valid days")
+        days = calendar_stats.loc[(year, week), "days_of_week"]
+        if days != 7:
+            self.check_week_in_period(parser, year, week, allow_partial_week)
+            transitlog.info(f"{self.name} : service on {days} days in week {week}")
         parser.validate()
         self.agencies = self.parse_agency(parser)
         self.feedinfo = self.parse_feedinfo(parser)
@@ -124,6 +139,39 @@ class GTFStoParquet:
 
     # -----------------------------
     # save to parquet
+
+    @staticmethod
+    def check_week_in_period(
+        parser: GTFSParser, year: int, week: int, allow_partial_week: bool = False
+    ) -> None:
+        """Raise if the week is not fully inside the feed validity period.
+
+        Days without service inside the period are accepted (for instance a
+        network without Sunday service), but a week cut by the start or end of
+        the period would give a partial timetable without warning.
+        """
+        monday = pd.Timestamp.fromisocalendar(year, week, 1)
+        sunday = monday + pd.Timedelta(days=6)
+        period = parser.service_period()
+        if period is not None and period[0] <= monday and period[1] >= sunday:
+            return
+
+        if period is None:
+            detail = "the feed validity period is unknown"
+        else:
+            detail = (
+                f"the feed is valid from {period[0]:%Y-%m-%d} "
+                f"to {period[1]:%Y-%m-%d}"
+            )
+        message = (
+            f"Week {week} of {year} ({monday:%Y-%m-%d} to {sunday:%Y-%m-%d}) is "
+            f"not fully covered by the feed: {detail}"
+        )
+        if not allow_partial_week:
+            raise ValueError(
+                message + ", use allow_partial_week=True to convert it anyway"
+            )
+        transitlog.warning(message + ", the timetable may be partial")
 
     @staticmethod
     def _init_path(path, year, week):

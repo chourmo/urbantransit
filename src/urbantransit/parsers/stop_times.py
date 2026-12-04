@@ -154,3 +154,46 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
             values = self.data[field].dropna().astype("string")
             if not values.str.fullmatch(time_pattern).all():
                 raise ValueError(f"invalid {field} values in stop_times.txt")
+
+        self._validate_time_order()
+
+    @staticmethod
+    def _seconds(times: pd.Series) -> pd.Series:
+        """Seconds from HH:MM:SS strings, NA for missing times."""
+        parts = times.astype("string").str.split(":", expand=True)
+        if parts.shape[1] < 3:  # no time at all
+            return pd.Series(pd.NA, index=times.index, dtype="Int64")
+        parts = parts.astype("Int64")
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+    def _validate_time_order(self) -> None:
+        """Times must never decrease along a trip: each arrival at or after
+        the previous departure, each departure at or after its arrival."""
+        df = self.data[["trip_id", "stop_sequence"]].copy()
+        df["arrival"] = self._seconds(self.data["arrival_time"])
+        df["departure"] = self._seconds(self.data["departure_time"])
+        df = df.sort_values(["trip_id", "stop_sequence"], kind="stable")
+
+        # one row per known time, in trip order: arrival then departure
+        times = (
+            df.melt(
+                id_vars=["trip_id", "stop_sequence"],
+                value_vars=["arrival", "departure"],
+                var_name="kind",
+                value_name="time",
+                ignore_index=False,
+            )
+            .dropna(subset=["time"])
+            .reset_index()
+            .sort_values(["trip_id", "stop_sequence", "kind"], kind="stable")
+        )
+        same_trip = times["trip_id"] == times["trip_id"].shift(1)
+        backwards = same_trip & (times["time"] < times["time"].shift(1))
+        backwards = backwards.fillna(False).astype(bool)
+        if backwards.any():
+            trips = times.loc[backwards, "trip_id"].drop_duplicates()
+            examples = ", ".join(str(t) for t in trips.head(5))
+            raise ValueError(
+                f"times go backwards in {len(trips)} trips of stop_times.txt "
+                f"(e.g. {examples})"
+            )

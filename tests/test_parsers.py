@@ -123,3 +123,26 @@ def test_clean_fixes_inverted_dates(tmp_path):
     clean_gtfs_folder(folder)
     calendar = GTFSParser(folder / "feed.zip").get_calendar()
     assert not calendar.has_inverted_start_end_dates()
+
+
+def test_times_going_backwards_are_rejected(tmp_path):
+    from conftest import FILES, write_feed
+
+    # TA2 arrives at S3 at 08:03, before leaving S2 at 08:04
+    stop_times = FILES["stop_times.txt"].replace(
+        "TA2,08:06:00,08:06:00,S3,3", "TA2,08:03:00,08:06:00,S3,3"
+    )
+    path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    with pytest.raises(ValueError, match="times go backwards in 1 trips.*TA2"):
+        GTFSParser(path).validate()
+
+
+def test_departure_before_arrival_is_rejected(tmp_path):
+    from conftest import FILES, write_feed
+
+    stop_times = FILES["stop_times.txt"].replace(
+        "TB1,08:12:00,08:12:00,B2,2", "TB1,08:12:00,08:11:00,B2,2"
+    )
+    path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    with pytest.raises(ValueError, match="TB1"):
+        GTFSParser(path).validate()

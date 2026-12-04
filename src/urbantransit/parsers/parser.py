@@ -269,6 +269,35 @@ class GTFSParser:
                 f"{identifiers}"
             )
 
+    def service_period(self) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+        """First and last day of the feed validity period, None if unknown.
+
+        The period covers calendar.txt start and end dates, calendar_dates.txt
+        dates and feed_info.txt feed_start_date and feed_end_date: days
+        without service inside the period (a network without Sunday service)
+        are part of it.
+        """
+
+        dates = []
+        calendar = self.get_calendar().data
+        for col in ("start_date", "end_date"):
+            if col in calendar.columns:
+                dates.append(calendar[col])
+        calendar_dates = self.get_calendardates().data
+        if "date" in calendar_dates.columns:
+            dates.append(calendar_dates["date"])
+        feed_info = self.get_feedinfo().data
+        for col in ("feed_start_date", "feed_end_date"):
+            if col in feed_info.columns:
+                dates.append(feed_info[col])
+
+        dates = [d.dropna() for d in dates if d is not None]
+        dates = [d for d in dates if len(d) > 0]
+        if not dates:
+            return None
+        values = pd.concat([d.astype("datetime64[s]") for d in dates])
+        return values.min().normalize(), values.max().normalize()
+
     def calendar_statistics(self):
         """return a dataframe with number of unique days in week and number of trips for each week and year"""
         calendars = self.merged_calendars()

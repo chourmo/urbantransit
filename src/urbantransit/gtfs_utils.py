@@ -79,6 +79,7 @@ def parse_gtfs_folder(
     week: int,
     max_workers: int | None = None,
     merge_feeds: bool = True,
+    allow_partial_week: bool = False,
 ):
     """Parse every GTFS archive in a folder and return transit feeds.
 
@@ -98,6 +99,10 @@ def parse_gtfs_folder(
     merge_feeds : bool, default=True
         If True, merge all successfully parsed feeds into a single object.
         If False, return one object per archive.
+    allow_partial_week : bool, default=False
+        Convert feeds whose validity period starts or ends during the week,
+        which gives a partial timetable. Days without service inside the
+        validity period are always accepted.
 
     Returns
     -------
@@ -124,7 +129,13 @@ def parse_gtfs_folder(
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as e:
             transitlog.error(f"Failed to validate {filepath.name}: {e}")
 
-        return GTFStoParquet(filepath, crs=crs, week=week, year=year)
+        return GTFStoParquet(
+            filepath,
+            crs=crs,
+            week=week,
+            year=year,
+            allow_partial_week=allow_partial_week,
+        )
 
     feeds = []
     errors = {}

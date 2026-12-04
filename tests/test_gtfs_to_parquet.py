@@ -127,3 +127,66 @@ def test_real_feed_conversion(tmp_path):
     assert len(feed.lines) > 0 and len(feed.stops) > 0
     for deps in feed.lines["departure"]:
         assert np.all(np.diff(np.asarray(deps, dtype="int64")) >= 0)
+
+
+# ------------------------------------------------------- weeks with fewer days
+CALENDAR = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+
+
+def departure_days(feed) -> set[int]:
+    days = set()
+    for deps in feed.lines["departure"]:
+        days |= {int(t) // 86400 for t in deps}
+    return days
+
+
+def test_week_without_sunday_service(tmp_path):
+    from conftest import write_feed
+
+    calendar = CALENDAR + "WK,1,1,1,1,1,1,0,20260302,20260308\n"
+    path = write_feed(tmp_path / "feed", **{"calendar.txt": calendar})
+    feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+    assert departure_days(feed) == {0, 1, 2, 3, 4, 5}
+
+
+def test_week_cut_by_validity_period(tmp_path):
+    from conftest import write_feed
+
+    # the feed starts on Wednesday: a partial week is refused by default
+    calendar = CALENDAR + "WK,1,1,1,1,1,1,1,20260304,20260308\n"
+    path = write_feed(tmp_path / "feed", **{"calendar.txt": calendar})
+    with pytest.raises(ValueError, match="allow_partial_week"):
+        GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+
+    feed = GTFStoParquet(
+        path, crs="EPSG:2154", year=YEAR, week=WEEK, allow_partial_week=True
+    )
+    assert departure_days(feed) == {2, 3, 4, 5, 6}
+
+
+def test_feed_info_extends_validity_period(tmp_path):
+    from conftest import write_feed
+
+    # service starts on Wednesday, but feed_info says the feed covers the
+    # whole week: Monday and Tuesday have no service
+    calendar = CALENDAR + "WK,1,1,1,1,1,1,1,20260304,20260308\n"
+    feed_info = (
+        "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date\n"
+        "Test,https://example.org,fr,20260302,20260308\n"
+    )
+    path = write_feed(
+        tmp_path / "feed", **{"calendar.txt": calendar, "feed_info.txt": feed_info}
+    )
+    feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+    assert departure_days(feed) == {2, 3, 4, 5, 6}
+
+
+def test_service_period_from_calendar_dates(tmp_path):
+    from conftest import write_feed
+
+    from urbantransit.parsers import GTFSParser
+
+    calendar_dates = "service_id,date,exception_type\nWK,20260310,1\nWK,20260301,2\n"
+    path = write_feed(tmp_path / "feed", **{"calendar_dates.txt": calendar_dates})
+    start, end = GTFSParser(path).service_period()
+    assert (start, end) == (pd.Timestamp("2026-03-01"), pd.Timestamp("2026-03-10"))

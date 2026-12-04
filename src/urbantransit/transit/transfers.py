@@ -137,7 +137,11 @@ class Transfers:
         """Drop duplicates from_line_gid / to_line_gid, keep closest by distance"""
 
         cols = ["line_gid", "stop_sequence", "to_line_gid"]
-        df = pairs.sort_values(cols + ["distance"], ascending=True)
+        # equal distances (a stop served twice by the target line): keep the
+        # earliest target stop, independently of row order
+        df = pairs.sort_values(
+            cols + ["distance", "to_stop_sequence"], ascending=True, kind="stable"
+        )
         df = df.drop_duplicates(subset=cols, keep="first")
 
         return df
