@@ -1,4 +1,6 @@
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from urbantransit.utils.logging import transitlog
 
@@ -164,12 +166,17 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
 
     @staticmethod
     def _seconds(times: pd.Series) -> pd.Series:
-        """Seconds from HH:MM:SS strings, NA for missing times."""
-        parts = times.astype("string").str.split(":", expand=True)
-        if parts.shape[1] < 3:  # no time at all
-            return pd.Series(pd.NA, index=times.index, dtype="Int64")
-        parts = parts.astype("Int64")
-        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        """Seconds from H:MM:SS or HH:MM:SS strings (any number of hour
+        digits), NA for missing times. Computed with pyarrow: splitting with
+        pandas string methods is very slow on large stop_times files."""
+        array = pa.array(times, from_pandas=True, type=pa.string())
+        parts = pc.split_pattern(array, ":")
+        seconds = None
+        for position, factor in ((0, 3600), (1, 60), (2, 1)):
+            value = pc.cast(pc.list_element(parts, position), pa.int64())
+            value = pc.multiply(value, factor)
+            seconds = value if seconds is None else pc.add(seconds, value)
+        return pd.Series(seconds, index=times.index, dtype=pd.ArrowDtype(pa.int64()))
 
     def _validate_time_order(self) -> None:
         """Times must never decrease along a trip: each arrival at or after
