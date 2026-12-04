@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from conftest import FILES, WEEK, YEAR, write_feed
 
-from urbantransit.gtfs_utils import (
+from urbantransit.matching import (
     _box_overlap,
     _one_to_one,
     match_agency_gids,
@@ -158,3 +158,14 @@ def test_one_to_one_takes_the_next_free_candidate():
     pairs = pd.DataFrame({"l": ["a", "b", "b"], "r": ["x", "x", "y"]})
     kept = _one_to_one(pairs, "l", "r")
     assert list(zip(kept["l"], kept["r"], strict=True)) == [("a", "x"), ("b", "y")]
+
+
+def test_matching_functions_are_also_importable_from_older_places():
+    import urbantransit
+    import urbantransit.gtfs_utils as gtfs_utils
+    import urbantransit.matching as matching
+
+    for name in ("match_agency_gids", "match_stop_gids", "match_route_gids"):
+        function = getattr(matching, name)
+        assert getattr(gtfs_utils, name) is function
+        assert getattr(urbantransit, name) is function

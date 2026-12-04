@@ -6,6 +6,9 @@ __all__ = [
     "TransitGraph",
     "TransportDataGouv",
     "clean_gtfs_folder",
+    "match_agency_gids",
+    "match_route_gids",
+    "match_stop_gids",
     "parse_gtfs_folder",
 ]
 
@@ -43,4 +46,8 @@ def __getattr__(name: str):
         from .downloader import TransportDataGouv
 
         return TransportDataGouv
+    if name in ("match_agency_gids", "match_route_gids", "match_stop_gids"):
+        from . import matching
+
+        return getattr(matching, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
