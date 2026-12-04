@@ -636,6 +636,35 @@ class GTFStoParquet:
     def time_for_day(day: pd.Series) -> pd.Series:
         return 24 * 3600 * day.dt.weekday
 
+    def _warn_unknown_services(self, parser: GTFSParser, trips: pd.DataFrame) -> None:
+        """Warn about trips whose service_id is in neither calendar.txt nor
+        calendar_dates.txt: they have no service day and are dropped."""
+
+        known = set()
+        for calendar in (parser.get_calendar(), parser.get_calendardates()):
+            data = calendar.data
+            if data is not None and "service_id" in data.columns:
+                known.update(data["service_id"].dropna().unique())
+
+        service_ids = trips["service_id"]
+        unknown = service_ids.loc[~service_ids.isin(known)].dropna()
+        if len(unknown) == 0:
+            return None
+
+        ids = unknown.drop_duplicates()
+        examples = ", ".join(repr(str(i)) for i in ids.head(5))
+        message = (
+            f"{self.name} : {len(unknown)} trips dropped, their service_id is "
+            f"not in calendar.txt or calendar_dates.txt (e.g. {examples})"
+        )
+        # a frequent feed error: the same id with extra spaces
+        stripped = ids.astype(str).str.strip()
+        spaces = int((stripped.isin(known) & (stripped != ids.astype(str))).sum())
+        if spaces:
+            message += f"; {spaces} of these service_id differ only by spaces"
+        transitlog.warning(message)
+        return None
+
     def parse_trips(self, parser: GTFSParser) -> pd.DataFrame:
         """Parse trips and add calendar/calendar_dates days for week"""
 
@@ -645,6 +674,8 @@ class GTFStoParquet:
             raise ValueError(
                 f"{self.name} has no service for {self.week}/{self.year} week"
             )
+
+        self._warn_unknown_services(parser, trips)
 
         # filter for week and year
         services = services.loc[

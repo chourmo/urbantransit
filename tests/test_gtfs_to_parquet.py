@@ -306,3 +306,30 @@ def test_seed_in_folder_parsing(feed_zip, tmp_path):
     assert len(np.unique(ids(first.stops.index))) == 16
     assert _same(_gids(first), _gids(second))
     assert not _same(_gids(first), _gids(convert(6)))
+
+
+def test_trips_with_unknown_service_id_are_reported(tmp_path, caplog):
+    import logging
+
+    from conftest import FILES, write_feed
+
+    # TB2 has a leading space, TA3 an unknown service: both are dropped
+    trips = (
+        FILES["trips.txt"]
+        .replace("RB,WK,TB2", "RB, WK,TB2")
+        .replace("RA,WK,TA3", "RA,OTHER,TA3")
+    )
+    path = write_feed(tmp_path / "feed", **{"trips.txt": trips})
+    with caplog.at_level(logging.WARNING, logger="GTFS"):
+        GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+    assert "2 trips dropped, their service_id is not in calendar.txt" in caplog.text
+    assert "' WK'" in caplog.text and "'OTHER'" in caplog.text
+    assert "1 of these service_id differ only by spaces" in caplog.text
+
+
+def test_no_warning_when_all_services_are_known(feed_dir, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="GTFS"):
+        GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+    assert "trips dropped" not in caplog.text
