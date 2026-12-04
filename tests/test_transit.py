@@ -393,3 +393,41 @@ def test_earliest_boardings_keeps_the_earliest_trip_of_each_node():
     nodes = np.array([7, 3, 7, 7])
     timepoints = np.array([5, 1, 3, 4])
     assert TransitGraph.earliest_boardings(nodes, timepoints) == [(3, 1), (7, 3)]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_shortest_distances_match_single_queries(transit_dir, workers):
+    import geopandas as gpd
+
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    graph = transit.graph()
+    stops = transit.stops.data.set_index("stop_id").geometry
+    origins = gpd.GeoSeries(
+        [stops["S1"], stops["B1"], stops["S4"]], index=["a", "b", "c"], crs=stops.crs
+    )
+    args = dict(start=DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100)
+
+    many = graph.shortest_distances(origins, workers=workers, **args)
+    assert len(many) > 0
+    assert many.index.names == ["origin", "line_gid", "stop_sequence"]
+    assert list(many.columns) == [
+        "transfers", "stop_gid", "stop_name", "route_gid", "agency_gid", "time",
+        "geometry",
+    ]  # fmt: skip
+    for label, point in origins.items():
+        single = graph.shortest_distance(point.x, point.y, **args)
+        got = many.xs(label, level="origin") if label in many.index else many.iloc[0:0]
+        assert len(got) == len(single)
+        if len(single):
+            pd.testing.assert_frame_equal(
+                got.sort_index().drop(columns="geometry"),
+                single.sort_index().drop(columns="geometry"),
+                check_dtype=False,
+            )
+
+    # (x, y) pairs: origins are numbered
+    pairs = [(p.x, p.y) for p in origins]
+    numbered = graph.shortest_distances(pairs, workers=1, **args)
+    assert set(numbered.index.get_level_values("origin")) <= {0, 1, 2}
+    assert len(numbered) == len(many)

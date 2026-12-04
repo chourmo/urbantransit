@@ -1,4 +1,10 @@
+import copy
+import os
+import pickle
+import tempfile
 from array import array
+from concurrent.futures import ProcessPoolExecutor
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import geopandas as gpd
@@ -246,13 +252,16 @@ class TransitGraph:
             df, geometry=gpd.GeoSeries([], crs=self.crs, index=index)
         )
 
-    def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
-        """Convert results to a dataframe with line_gid and stop_sequence index,
-        transfer, time and geometry columns. The time of a node is its
-        departure, or its arrival for the last stop of a line."""
+    def reached_nodes(
+        self, max_arrival: int | None
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Nodes of the search results, with their number of transfers and
+        time (absolute), reached at or before max_arrival. The time of a node
+        is its departure, or its arrival for the last stop of a line."""
 
         node = np.fromiter(self.search_results.keys(), dtype="int64")
         values = np.array(list(self.search_results.values()), dtype="int64")
+        values = values.reshape(-1, 2)
         timepoint, transfers = values[:, 0], values[:, 1]
 
         pos = self._time_start[node] + timepoint
@@ -263,15 +272,26 @@ class TransitGraph:
 
         # drop if arrival after max_arrival
         keep = time <= max_arrival if max_arrival is not None else slice(None)
-        node, transfers, time = node[keep], transfers[keep], time[keep]
+        self.search_results = {}
+        return node[keep], transfers[keep], time[keep]
 
+    def results_frame(
+        self, node: np.ndarray, transfers: np.ndarray, time: np.ndarray
+    ) -> gpd.GeoDataFrame:
+        """Results dataframe of reached nodes, with line_gid and stop_sequence
+        index, transfer, time (relative, in seconds) and geometry columns."""
         df = self.nodes.iloc[node]
         df = df.set_index(["line_gid", "stop_sequence"])
         df.insert(0, "transfers", transfers)
-        time = pd.array(time - start.to_seconds(), dtype="int64[pyarrow]")
-        df.insert(5, "time", time)
-        self.search_results = {}
+        df.insert(5, "time", pd.array(time, dtype="int64[pyarrow]"))
         return df
+
+    def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
+        """Convert results to a dataframe with line_gid and stop_sequence index,
+        transfer, time and geometry columns. The time of a node is its
+        departure, or its arrival for the last stop of a line."""
+        node, transfers, time = self.reached_nodes(max_arrival)
+        return self.results_frame(node, transfers, time - start.to_seconds())
 
     def is_node_in_path(self, node: int, timepoint: int) -> bool:
         """return True if node is already reached with an earlier or equal trip
@@ -424,6 +444,25 @@ class TransitGraph:
         """
 
         self.prepare()
+        node, transfers, time = self.search(
+            x, y, start, max_travel, start_distance, speed, max_transfers
+        )
+        if len(node) == 0:
+            return self.empty_results()
+        return self.results_frame(node, transfers, time)
+
+    def search(
+        self,
+        x: float,
+        y: float,
+        start: DayTime,
+        max_travel: int,
+        start_distance: int,
+        speed: float = WALK_SPEED,
+        max_transfers: int = 4,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Search of shortest_distance, on a prepared graph: reached nodes,
+        their number of transfers and their time in seconds from start."""
 
         # max_travel is a duration in seconds; the search compares it with
         # absolute times in seconds from Monday 00:00
@@ -432,7 +471,8 @@ class TransitGraph:
         sources = self.sources(x, y, start, start_distance, speed)
         if not sources:
             transitlog.warning("no departure near the start point")
-            return self.empty_results()
+            empty = np.zeros(0, dtype="int64")
+            return empty, empty, empty
 
         # node: (timepoint, transfer round) with lowest timepoint
         self.search_results = {}
@@ -440,7 +480,141 @@ class TransitGraph:
         self.transferred = {}
 
         self._shortest_distance(sources, max_transfers, end_time)
-        if not self.search_results:
-            return self.empty_results()
+        node, transfers, time = self.reached_nodes(end_time)
+        return node, transfers, time - start.to_seconds()
 
-        return self.format_results(start, end_time)
+    # ----------------------------------------------------------------
+    # many origins
+
+    def shortest_distances(
+        self,
+        origins,
+        start: DayTime,
+        max_travel: int,
+        start_distance: int,
+        speed: float = WALK_SPEED,
+        max_transfers: int = 4,
+        workers: int | None = None,
+    ) -> gpd.GeoDataFrame:
+        """shortest_distance from many origins, in parallel processes.
+
+        Parameters
+        ----------
+        origins : list of (x, y) | GeoSeries | GeoDataFrame
+            Departure points. Coordinates of (x, y) pairs are in the graph
+            CRS; points of a GeoSeries or GeoDataFrame are projected to it.
+        start, max_travel, start_distance, speed, max_transfers
+            As in shortest_distance, for all origins.
+        workers : int | None, optional
+            Number of processes. None (default) uses all the CPUs; 1 runs
+            the queries in this process.
+
+        Returns
+        -------
+        geopandas.GeoDataFrame
+            The results of shortest_distance for each origin, concatenated,
+            with an origin level first in the index: the index label of the
+            origin in a GeoSeries or GeoDataFrame, its position in a list.
+
+        Notes
+        -----
+        Each process receives a copy of the graph data once: about 50 MB for
+        a network of the size of Aix-Marseille-Provence. Starting processes
+        takes about a second or more, so a few origins are faster with
+        workers=1.
+        """
+
+        self.prepare()
+        labels, xs, ys = self._origin_points(origins)
+        params = {
+            "start": start,
+            "max_travel": max_travel,
+            "start_distance": start_distance,
+            "speed": speed,
+            "max_transfers": max_transfers,
+        }
+
+        n = len(xs)
+        if workers is None:
+            workers = os.cpu_count() or 1
+        workers = max(1, min(workers, n))
+        if workers == 1:
+            parts = [self._search_many(np.arange(n), xs, ys, params)]
+        else:
+            # a few chunks per process, so that slow origins are spread
+            chunks = np.array_split(np.arange(n), min(n, workers * 4))
+            tasks = [(c, xs[c], ys[c], params) for c in chunks]
+            # processes load the graph from a file: passed as an argument, it
+            # would be sent through a pipe to each process in turn, and
+            # processes would start one after another
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "graph.pickle")
+                with open(path, "wb") as f:
+                    pickle.dump(self._worker_copy(), f, protocol=5)
+                with ProcessPoolExecutor(
+                    max_workers=workers, initializer=_init_worker, initargs=(path,)
+                ) as executor:
+                    parts = list(executor.map(_search_chunk, tasks))
+
+        origin, node, transfers, time = (
+            np.concatenate([p[i] for p in parts]) for i in range(4)
+        )
+        df = self.results_frame(node, transfers, time)
+        index = df.index.to_frame(index=False)
+        index.insert(0, "origin", np.asarray(labels, dtype=object)[origin])
+        df.index = pd.MultiIndex.from_frame(index)
+        return df
+
+    def _origin_points(self, origins) -> tuple[list, np.ndarray, np.ndarray]:
+        """Labels and coordinates, in the graph CRS, of origins"""
+        if isinstance(origins, gpd.GeoDataFrame):
+            origins = origins.geometry
+        if isinstance(origins, gpd.GeoSeries):
+            if origins.crs is not None:
+                origins = origins.to_crs(self.crs)
+            return list(origins.index), origins.x.to_numpy(), origins.y.to_numpy()
+        xy = np.asarray(origins, dtype=float).reshape(-1, 2)
+        return list(range(len(xy))), xy[:, 0], xy[:, 1]
+
+    def _search_many(self, positions, xs, ys, params) -> tuple:
+        """Searches from origins: origin position, node, transfers and time of
+        all reached nodes"""
+        parts = []
+        for pos, x, y in zip(positions, xs, ys, strict=True):
+            node, transfers, time = self.search(x, y, **params)
+            parts.append(
+                (np.full(len(node), pos, dtype="int64"), node, transfers, time)
+            )
+        if not parts:
+            empty = np.zeros(0, dtype="int64")
+            return empty, empty, empty, empty
+        return tuple(np.concatenate([p[i] for p in parts]) for i in range(4))
+
+    def _worker_copy(self) -> "TransitGraph":
+        """Prepared graph with only the data used by searches, to send to the
+        processes of shortest_distances"""
+        graph = copy.copy(self)
+        graph.lines = None
+        graph.stop_names = None
+        graph.transfers = SimpleNamespace(min_transfer=self.transfers.min_transfer)
+        graph.nodes = self.nodes[["geometry"]]
+        graph._line_offset = graph._n_arcs = None
+        graph.search_results, graph.transferred = {}, {}
+        graph._pending_nodes, graph._pending_arrivals = [], []
+        return graph
+
+
+# graph of the current worker process of shortest_distances
+_WORKER_GRAPH = None
+
+
+def _init_worker(path: str):
+    """Load the graph of shortest_distances, written by its process"""
+    global _WORKER_GRAPH
+    with open(path, "rb") as f:
+        _WORKER_GRAPH = pickle.load(f)  # noqa: S301 (file written by this package)
+
+
+def _search_chunk(task) -> tuple:
+    positions, xs, ys, params = task
+    return _WORKER_GRAPH._search_many(positions, xs, ys, params)
