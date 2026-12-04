@@ -359,8 +359,9 @@ class TransitGraph:
         """Keep the earliest trip (timepoint) of each boarding node: a later
         trip from the same node reaches nothing earlier. Returns a list of
         (node, timepoint) sorted by node."""
-        order = np.lexsort((timepoint, node))
-        node, timepoint = node[order], timepoint[order]
+        # one sort of node and timepoint packed in one integer (both < 2**31)
+        key = np.sort((node.astype("int64") << 32) | timepoint.astype("int64"))
+        node, timepoint = key >> 32, key & 0xFFFFFFFF
         first = np.r_[True, node[1:] != node[:-1]] if len(node) else node.astype(bool)
         return list(zip(node[first].tolist(), timepoint[first].tolist(), strict=True))
 
