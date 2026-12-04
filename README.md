@@ -45,6 +45,14 @@ quand même, avec un avertissement :
 pixi run parse -- ./data/gtfs ./data/parquet --crs EPSG:2154 --year 2026 --week 10 --allow-partial-week
 ```
 
+Les identifiants des arrêts et des lignes sont tirés au hasard à chaque
+conversion. L'option `--seed` les rend reproductibles : les mêmes fichiers
+convertis avec la même graine donnent les mêmes identifiants.
+
+```bash
+pixi run parse -- ./data/gtfs ./data/parquet --crs EPSG:2154 --year 2026 --week 10 --seed 42
+```
+
 Nettoyer les flux GTFS d'un dossier :
 
 ```bash

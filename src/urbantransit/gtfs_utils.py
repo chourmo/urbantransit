@@ -80,6 +80,7 @@ def parse_gtfs_folder(
     max_workers: int | None = None,
     merge_feeds: bool = True,
     allow_partial_week: bool = False,
+    seed: int | None = None,
 ):
     """Parse every GTFS archive in a folder and return transit feeds.
 
@@ -103,6 +104,11 @@ def parse_gtfs_folder(
         Convert feeds whose validity period starts or ends during the week,
         which gives a partial timetable. Days without service inside the
         validity period are always accepted.
+    seed : int | None, optional
+        Seed for the random ids. Each archive gets its own seed derived from
+        it, in file name order, and feeds are merged in file name order, so
+        the same seed and the same files give the same ids. None (default)
+        draws different ids at each conversion.
 
     Returns
     -------
@@ -116,10 +122,16 @@ def parse_gtfs_folder(
     interrupt the processing of other feeds in the same directory.
     """
 
-    files = [p for p in path.iterdir() if p.is_file() and p.suffix == ".zip"]
+    files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix == ".zip")
     if len(files) == 0:
         transitlog.warning(f"No GTFS zip files found in {path}")
         return [] if not merge_feeds else None
+
+    # one independent seed per archive, so that feeds draw different ids
+    if seed is None:
+        seeds = {fp: None for fp in files}
+    else:
+        seeds = dict(zip(files, np.random.SeedSequence(seed).spawn(len(files))))
 
     def _parse_one(filepath: Path):
         transitlog.info(f"Parsing {filepath.name}")
@@ -135,9 +147,10 @@ def parse_gtfs_folder(
             week=week,
             year=year,
             allow_partial_week=allow_partial_week,
+            seed=seeds[filepath],
         )
 
-    feeds = []
+    feeds = {}
     errors = {}
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
@@ -145,11 +158,13 @@ def parse_gtfs_folder(
         for future in as_completed(futures):
             fp = futures[future]
             try:
-                feeds.append(future.result())
+                feeds[fp] = future.result()
             except (OSError, ValueError, KeyError, TypeError, RuntimeError) as e:
                 errors[fp.name] = str(e)
                 transitlog.error(f"Failed to parse {fp.name}: {e}")
 
+    # file name order, whatever the order in which conversions finished
+    feeds = [feeds[fp] for fp in files if fp in feeds]
     transitlog.info(f"Parsed {len(feeds)} / {len(files)} files")
     if errors:
         transitlog.warning(f"Errors on {len(errors)} files: {errors}")

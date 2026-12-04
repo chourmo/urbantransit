@@ -8,10 +8,15 @@ def random_ids(
     exclude=None,
     low: int = 0,
     high: int = 9_000_000_000_000_000,
-    seed: int | None = None,
+    seed=None,
     multiplier: float = 1.5,
 ) -> np.ndarray:
-    """Generate unique random int64 values, excluding provided values."""
+    """Generate unique random int64 values, excluding provided values.
+
+    ``seed`` is anything ``np.random.default_rng`` accepts: None for fresh
+    randomness, an int or SeedSequence for repeatable ids, or a Generator,
+    which is used as is (successive calls then draw different ids).
+    """
     if size < 0:
         raise ValueError("size must be >= 0")
     if size == 0:
@@ -128,8 +133,11 @@ def intersect_ids(
     return left, right
 
 
-def renumber_ids(ids, to_renumber):
-    """Return a mapper Series with new ids for to_renumber values."""
+def renumber_ids(ids, to_renumber, seed=None):
+    """Return a mapper Series with new ids for to_renumber values.
+
+    ``seed`` is passed to random_ids.
+    """
 
     if isinstance(ids, pd.Series):
         values = ids.loc[ids.isin(to_renumber)].drop_duplicates()
@@ -141,7 +149,7 @@ def renumber_ids(ids, to_renumber):
     if len(values) == 0:
         return values
 
-    new_values = random_ids(size=len(values), exclude=values)
+    new_values = random_ids(size=len(values), exclude=values, seed=seed)
 
     return pd.Series(new_values, index=values.values, dtype=ids.dtype)
 

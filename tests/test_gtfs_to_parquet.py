@@ -263,3 +263,46 @@ def test_line_splitting_does_not_depend_on_trip_order(tmp_path):
 
     assert route_c_lines(fast + slow) == 1
     assert route_c_lines(slow + fast) == 1
+
+
+def _gids(feed) -> dict:
+    return {
+        "stops": ids(feed.stops.index),
+        "line_gid": ids(feed.lines["line_gid"]),
+        "from_stop": ids(feed.lines["from_stop"]),
+    }
+
+
+def _same(a: dict, b: dict) -> bool:
+    return all(np.array_equal(a[key], b[key]) for key in a)
+
+
+def test_seed_gives_repeatable_ids(feed_dir):
+    def convert(seed):
+        return _gids(GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed))
+
+    assert _same(convert(7), convert(7))
+    assert not _same(convert(7), convert(8))
+    # without a seed, ids are drawn again at each conversion
+    assert not _same(convert(None), convert(None))
+
+
+def test_seed_in_folder_parsing(feed_zip, tmp_path):
+    import shutil
+
+    from urbantransit.gtfs_utils import parse_gtfs_folder
+
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    for name in ("a.zip", "b.zip"):
+        shutil.copy(feed_zip, folder / name)
+
+    def convert(seed):
+        return parse_gtfs_folder(folder, crs="EPSG:2154", year=YEAR, week=WEEK, seed=seed)
+
+    first, second = convert(5), convert(5)
+    # both archives are converted and merged, with distinct stop ids
+    assert len(first.stops) == 16
+    assert len(np.unique(ids(first.stops.index))) == 16
+    assert _same(_gids(first), _gids(second))
+    assert not _same(_gids(first), _gids(convert(6)))

@@ -52,6 +52,11 @@ class GTFStoParquet:
         calendar_dates and feed_info dates); days without service inside the
         period are accepted. If True, convert a week cut by the start or end of
         the period anyway, which gives a partial timetable.
+    seed : int, optional
+        Seed for the random stop_gid (line_gid are built from them), also
+        used when merging other feeds into this one. None (default) draws
+        different ids at each conversion; the same seed gives the same ids
+        for the same feed.
 
     Attributes
     ----------
@@ -77,10 +82,14 @@ class GTFStoParquet:
         year: int,
         raw: bool = False,
         allow_partial_week: bool = False,
+        seed=None,
     ):
         self.week = week
         self.year = year
         self.crs = crs
+        # random ids (stop_gid, and line_gid built from them) are drawn from
+        # this generator: a seed makes them repeatable
+        self._rng = np.random.default_rng(seed)
 
         self.path = Path(path)
         self.name = self.path.stem
@@ -408,6 +417,7 @@ class GTFStoParquet:
         df: pd.DataFrame | pd.Series,
         other: pd.DataFrame | pd.Series,
         column: str | None = None,
+        seed=None,
     ) -> tuple[pd.DataFrame | pd.Series, pd.Series]:
         """Append other to df, renumber indices of other to avoid collisions, return new dataframe or series and the mapping from old to new indices for other"""
 
@@ -415,10 +425,10 @@ class GTFStoParquet:
 
         if column is not None and column in other.columns and column in df.columns:
             remap = other[column]
-            mapper = renumber_ids(remap, df[column])
+            mapper = renumber_ids(remap, df[column], seed=seed)
         elif column is None:
             remap = pd.Series(other.index)
-            mapper = renumber_ids(remap, pd.Series(df.index))
+            mapper = renumber_ids(remap, pd.Series(df.index), seed=seed)
         else:
             raise ValueError("Column must be in both dataframes or None to remap index")
 
@@ -441,8 +451,10 @@ class GTFStoParquet:
     def merge(self, other: "GTFStoParquet") -> None:
         """Merge another GTFStoParquet object into this one, renumbering ids to avoid collisions"""
 
+        seed = getattr(self, "_rng", None)
+
         # merge agencies
-        self.agencies, agency_mapper = self._merge_file(self.agencies, other.agencies)
+        self.agencies, agency_mapper = self._merge_file(self.agencies, other.agencies, seed=seed)
 
         other_stops = other.stops.copy()
         other_routes = other.routes.copy()
@@ -461,8 +473,8 @@ class GTFStoParquet:
                     .fillna(frame["agency_gid"])
                 )
 
-        self.stops, stop_mapper = self._merge_file(self.stops, other_stops)
-        self.routes, route_mapper = self._merge_file(self.routes, other_routes)
+        self.stops, stop_mapper = self._merge_file(self.stops, other_stops, seed=seed)
+        self.routes, route_mapper = self._merge_file(self.routes, other_routes, seed=seed)
 
         # remap from_stop, to_stop and route_gid in lines to match new ids
         if len(stop_mapper) > 0:
@@ -488,7 +500,7 @@ class GTFStoParquet:
                 .fillna(other_lines["route_gid"])
             )
 
-        self.lines, _ = self._merge_file(self.lines, other_lines, column="line_gid")
+        self.lines, _ = self._merge_file(self.lines, other_lines, column="line_gid", seed=seed)
 
     # -----------------------------
     # FeedInfo.txt parser
@@ -587,7 +599,7 @@ class GTFStoParquet:
     def simple_stops(self, stops: pd.DataFrame) -> pd.DataFrame:
         """create simple stops"""
         df = stops.copy()
-        df.loc[:, "stop_gid"] = random_ids(len(df))
+        df.loc[:, "stop_gid"] = random_ids(len(df), seed=getattr(self, "_rng", None))
 
         df.loc[:, "geometry"] = Points(stops.stop_lon, stops.stop_lat, crs=4326)
         df = df.set_index("stop_gid")
@@ -1401,14 +1413,16 @@ class GTFStoParquet:
         return stops
 
     @staticmethod
-    def unique_stops(lines, stops):
-        """Make stop_gid unique for each agency_gid and add agency_gid to stops"""
+    def unique_stops(lines, stops, seed=None):
+        """Make stop_gid unique for each agency_gid and add agency_gid to stops.
+
+        ``seed`` is passed to random_ids."""
 
         dup = lines[["stop_id", "agency_gid"]].drop_duplicates()
         df = pd.merge(stops, dup, on="stop_id", how="left").reset_index(drop=True)
 
         # create unique stop_gid per agency_gid + stop_id
-        df.loc[:, "stop_gid"] = random_ids(len(df))
+        df.loc[:, "stop_gid"] = random_ids(len(df), seed=seed)
         df["stop_gid"] = df["stop_gid"].astype("uint64[pyarrow]")
         return df.set_index("stop_gid", drop=True)
 
@@ -1503,7 +1517,7 @@ class GTFStoParquet:
         df = df.merge(trips, how="inner", on="trip_id").drop(columns="trip_id")
 
         # add data from stops
-        self.stops = self.unique_stops(df, self.stops)
+        self.stops = self.unique_stops(df, self.stops, seed=getattr(self, "_rng", None))
         cols = ["stop_id", "agency_gid", "geometry", "stop_name"]
         df = df.merge(self.stops[cols].reset_index(), on=["stop_id", "agency_gid"])
         del df["stop_id"]

@@ -53,6 +53,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="convert feeds whose validity period starts or ends during the week",
     )
+    parse.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="seed for random ids: the same seed and files give the same ids",
+    )
     parse.set_defaults(handler=_parse)
 
     return parser
@@ -88,6 +94,7 @@ def _parse(args: argparse.Namespace) -> int:
         week=args.week,
         max_workers=args.workers,
         allow_partial_week=args.allow_partial_week,
+        seed=args.seed,
     )
     if feed is None:
         raise ValueError(f"no GTFS feed could be parsed from {args.input}")
