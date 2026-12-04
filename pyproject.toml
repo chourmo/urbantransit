@@ -74,7 +74,7 @@ run = "python -m urbantransit --help"
 validate = "python -m urbantransit validate"
 clean = "python -m urbantransit clean"
 parse = "python -m urbantransit parse"
-notebook = { cmd = "marimo edit notebooks/get_line_id.py", cwd = "." }
+notebook = { cmd = "marimo edit notebooks/shortest_paths.py", cwd = "." }
 
 [tool.pixi.feature.dev.dependencies]
 marimo = "*"
