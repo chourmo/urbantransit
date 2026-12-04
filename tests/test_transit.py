@@ -1,5 +1,7 @@
 """Tests of Transit, Transfers and TransitGraph on the hand-made feed."""
 
+from array import array
+
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -271,40 +273,65 @@ def test_later_round_can_reach_a_node_on_an_earlier_trip():
     from urbantransit.graph import TransitGraph
 
     graph = TransitGraph(lines=None, transfers=None, crs="EPSG:2154")
-    # node reached in round 0 on trip 5
-    graph.search_results = {("L", 2): (5, 0)}
+    # node 2 reached in round 0 on trip 5
+    graph.search_results = {2: (5, 0)}
     # a later round on trip 3 arrives earlier: the node must be visited again
-    assert not graph.is_node_in_path("L", 2, 3)
+    assert not graph.is_node_in_path(2, 3)
     # same or later trip: nothing to gain
-    assert graph.is_node_in_path("L", 2, 5)
-    assert graph.is_node_in_path("L", 2, 7)
-    assert not graph.is_node_in_path("L", 3, 7)
+    assert graph.is_node_in_path(2, 5)
+    assert graph.is_node_in_path(2, 7)
+    assert not graph.is_node_in_path(3, 7)
 
 
-def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
+def hand_made_graph():
+    """Line L: nodes 0, 1 and its last stop 2, one trip. Line M: node 3 and
+    its last stop 4, two trips. A transfer from node 1 (stop 1 of L) to
+    node 3."""
     from types import SimpleNamespace
 
-    from urbantransit.graph import TransitGraph
+    from urbantransit.graph import MIN_STEP, TransitGraph
 
     graph = TransitGraph(
         lines=None, transfers=SimpleNamespace(min_transfer=60), crs="EPSG:2154"
     )
-    # line L: stops 0, 1 and its last stop; a transfer from stop 1 to line M
-    graph.line_cache = {"L": 1}
-    graph.arrivals = {("L", 1): np.array([100]), ("L", LAST_STOP): np.array([200])}
-    graph.departures = {
-        ("L", 0): np.array([0]),
-        ("L", 1): np.array([110]),
-        ("M", 0): np.array([150, 400]),
-    }
-    graph.edges = {("L", 1): [("M", 0)]}
-    graph.search_results, graph.transferred = {}, {}
+    graph.step = MIN_STEP
+    last = MIN_STEP - 1  # no departure from a last stop
+    departures = [[0], [110], [last], [150, 400], [last, last]]
+    arrivals = [[0], [100], [200], [0, 0], [180, 430]]
+    trips = np.array([len(d) for d in departures])
+    time_start = np.r_[0, np.cumsum(trips)[:-1]]
+    keys = [n * MIN_STEP + t for n, d in enumerate(departures) for t in d]
+    graph.departure_keys = np.array(keys + [np.iinfo("int64").max], dtype="int64")
+    graph.arrivals = array("i", [t for a in arrivals for t in a])
+    graph.last_node, graph._last_node = [2, 2, 2, 4, 4], np.array([2, 2, 2, 4, 4])
+    graph.time_start, graph._time_start = time_start.tolist(), time_start
+    graph.time_end = time_start + trips
+    graph.edge_start = np.array([0, 0, 1, 1, 1])
+    graph._edge_count = np.array([0, 1, 0, 0, 0])
+    graph.edge_count = graph._edge_count.tolist()
+    graph.edge_targets = np.array([3])
+    return graph
 
-    # boarded at stop 1 first: no transfer from the boarding stop
-    assert graph.parse_line((("L", 1), 0), 0, end_time=1000) == []
-    # boarded at stop 0 on the same trip: stop 1 is already reached, but its
-    # transfers must be looked for (first departure of M after 100 + 60)
-    assert graph.parse_line((("L", 0), 0), 0, end_time=1000) == [(("M", 0), 1)]
+
+def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
+    graph = hand_made_graph()
+
+    # boarded at node 1 first: no transfer from the boarding node
+    graph.parse_line((1, 0), 0, end_time=1000)
+    assert graph.round_transfers(end_time=1000) == []
+    # boarded at node 0 on the same trip: node 1 is already reached, but its
+    # transfers must be looked for. Arrival 100 + 60: M's trip 1 (400)
+    graph.parse_line((0, 0), 0, end_time=1000)
+    assert graph.round_transfers(end_time=1000) == [(3, 1)]
+
+
+def test_line_scan_stops_after_the_end_time():
+    graph = hand_made_graph()
+    # L arrives at node 1 at 100 and at its last stop at 200
+    graph.parse_line((0, 0), 0, end_time=150)
+    assert sorted(graph.search_results) == [0, 1]
+    # no departure of M before the end time
+    assert graph.round_transfers(end_time=150) == []
 
 
 def test_shortest_distance_across_the_end_of_the_week(transit_dir):
@@ -327,8 +354,6 @@ def test_shortest_distance_across_the_end_of_the_week(transit_dir):
 def test_earliest_boardings_keeps_the_earliest_trip_of_each_node():
     from urbantransit.graph import TransitGraph
 
-    boardings = [(("L", 2), 5), (("M", 0), 1), (("L", 2), 3), (("L", 2), 4)]
-    assert sorted(TransitGraph.earliest_boardings(boardings)) == [
-        (("L", 2), 3),
-        (("M", 0), 1),
-    ]
+    nodes = np.array([7, 3, 7, 7])
+    timepoints = np.array([5, 1, 3, 4])
+    assert TransitGraph.earliest_boardings(nodes, timepoints) == [(3, 1), (7, 3)]
