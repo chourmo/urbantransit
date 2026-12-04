@@ -2,10 +2,14 @@ import itertools
 from typing import TYPE_CHECKING
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
 import shapely
 
 from urbantransit.constants import LAST_STOP
+from urbantransit.transit.lines import to_stop_sequence
 from urbantransit.utils.logging import transitlog
 from urbantransit.utils.time import DayTime
 
@@ -28,13 +32,28 @@ class TransitGraph:
         self.transfers = transfers
         self.stop_names = stop_names
 
-        # data used for queries
+        # data used for queries, built once by prepare() on the first query
         self.line_cache = None
         self.nodes = None
+        self.departures = None
+        self.arrivals = None
         self.edges = None
         self.search_results = {}
-        # arrival node: lowest timepoint whose transfers were looked for
         self.transferred = {}
+
+    def prepare(self):
+        """Build the data used by queries, once for the full week timetable:
+        last arc of each line, nodes, departure and arrival times of nodes,
+        and transfer edges. Queries then only read the nodes and transfers
+        they visit."""
+        if self.edges is not None:
+            return
+        self.line_cache = self.make_line_cache(self.lines)
+        self.nodes = self.make_nodes(
+            self.lines.line_stops(geometry=True, stop_names=self.stop_names)
+        )
+        self.departures, self.arrivals = self.make_timetables(self.lines.data)
+        self.edges = self.make_edges(self.transfers.data)
 
     def make_line_cache(self, lines: "Lines") -> dict:
         """return the maximum arc stop_sequence of each line"""
@@ -64,29 +83,46 @@ class TransitGraph:
         df = df.set_geometry("geometry", crs=stops.crs).to_crs(self.crs)
         return df
 
-    def make_edges(self, transfers: pd.DataFrame) -> dict:
-        """Init transfer edges from transfers dataframe
-        origin -> destination -> origin arrival time, next transfer index"""
+    @staticmethod
+    def make_timetables(lines: pd.DataFrame) -> tuple[dict, dict]:
+        """Departure times of each departure node (line_gid, stop_sequence of
+        the arc), and arrival times of each arrival node (line_gid,
+        stop_sequence of the arrival stop, see to_stop_sequence), as numpy
+        arrays indexed by timepoint (trip position in the line)."""
 
-        edges = {}
+        def _arrays(keys_line, keys_seq, lists):
+            arr = pa.array(lists, from_pandas=True)
+            if isinstance(arr, pa.ChunkedArray):
+                arr = arr.combine_chunks()
+            lengths = pc.fill_null(pc.list_value_length(arr), 0)
+            ends = np.cumsum(lengths.to_numpy(zero_copy_only=False))
+            values = arr.flatten().to_numpy(zero_copy_only=False).astype("int64")
+            views = np.split(values, ends[:-1])
+            return dict(zip(zip(keys_line, keys_seq, strict=True), views, strict=True))
 
-        cols = [
-            "line_gid",
-            "stop_sequence",
-            "to_line_gid",
-            "to_stop_sequence",
-            "arrival",
-            "to_departure",
-            "to_timepoint",
-        ]
-        for row in transfers[cols].itertuples(name=None):
-            source = (row[1], row[2])
-            target = (row[3], row[4])
-            if source not in edges:  # Check if the node is already added
-                edges[source] = {}  # If not, create the node
-            edges[source][target] = [row[6], row[7]]  # add a connection to its neighbor
+        line = lines["line_gid"].tolist()
+        departures = _arrays(line, lines["stop_sequence"].tolist(), lines["departure"])
+        arrival = lines["departure"].listarray.add(lines["travel"])
+        arrivals = _arrays(line, to_stop_sequence(lines).tolist(), arrival)
+        return departures, arrivals
 
-        return edges
+    @staticmethod
+    def make_edges(transfers: pd.DataFrame) -> dict:
+        """Transfer edges from the compact transfers dataframe (Transfers.data):
+        arrival node (line_gid, stop_sequence) -> list of departure nodes
+        (to_line_gid, to_stop_sequence)."""
+
+        sources = zip(
+            transfers["line_gid"].tolist(),
+            transfers["stop_sequence"].tolist(),
+            strict=True,
+        )
+        to_lines = pa.array(transfers["to_line_gid"]).to_pylist()
+        to_seqs = pa.array(transfers["to_stop_sequence"]).to_pylist()
+        return {
+            source: list(zip(lines, seqs, strict=True))
+            for source, lines, seqs in zip(sources, to_lines, to_seqs, strict=True)
+        }
 
     # ----------------------------------------------------------------
     # graph traversal
@@ -157,22 +193,24 @@ class TransitGraph:
 
         return df.set_geometry("geometry", crs=self.crs).drop(columns=["timepoint"])
 
-    def parse_transfer(self, target, target_values, timepoint, end_time):
-        """Visit transfers and create a list of lines to visit next"""
+    def parse_transfer(self, target, threshold, end_time):
+        """Visit a transfer: the first departure of the target node at or
+        after threshold (arrival + min_transfer). Return the target node and
+        the timepoint of this departure, or None if there is none before
+        end_time."""
 
-        line_gid, stop_sequence = target
-        departure, indices = target_values
+        departure = self.departures[target]
+        target_pos = int(departure.searchsorted(threshold))
 
         # impossible transfer as out of timetable
-        if timepoint >= len(indices):
+        if target_pos == len(departure):
             return None
 
         # impossible transfer as out of max arrival time for search
-        target_pos = int(indices[timepoint])
         if departure[target_pos] > end_time:
             return None
 
-        return (line_gid, stop_sequence), target_pos
+        return target, target_pos
 
     def is_node_in_path(self, line_gid, index, timepoint):
         """return True if node is already reached with an earlier or equal trip
@@ -212,18 +250,25 @@ class TransitGraph:
                 done = self.transferred.get(node)
                 if done is None or timepoint < done:
                     self.transferred[node] = timepoint
-                    if node in self.edges:
-                        for target, target_value in self.edges[node].items():
-                            new_line = self.parse_transfer(
-                                target, target_value, timepoint, end_time
-                            )
-                            if new_line is not None:
-                                results.append(new_line)
+                    results.extend(self.node_transfers(node, timepoint, end_time))
 
             # the rest of the line was scanned with an earlier or equal trip
             if reached:
                 break
 
+        return results
+
+    def node_transfers(self, node, timepoint, end_time) -> list:
+        """Lines to visit next from an arrival node, reached on trip timepoint"""
+        targets = self.edges.get(node)
+        if not targets:
+            return []
+        threshold = int(self.arrivals[node][timepoint]) + self.transfers.min_transfer
+        results = []
+        for target in targets:
+            new_line = self.parse_transfer(target, threshold, end_time)
+            if new_line is not None:
+                results.append(new_line)
         return results
 
     def _shortest_distance(self, sources, max_transfers, end_time):
@@ -273,32 +318,22 @@ class TransitGraph:
 
         Notes
         -----
-        This method builds the relevant subgraph for the requested time window,
-        scans valid source nodes near the starting location, and evaluates the
-        best itinerary under the transfer limit.
+        The first query builds the data used by all queries on this graph
+        (see prepare), for the full week timetable. Each query then scans
+        valid source nodes near the starting location, and evaluates the
+        best itinerary under the transfer limit, visiting only the nodes and
+        transfers it reaches before start + max_travel.
         """
 
-        # Initialize the values of all nodes
+        self.prepare()
 
         # max_travel is a duration in seconds; the search compares it with
         # absolute times in seconds from Monday 00:00
         end_time = start.to_seconds() + max_travel
-        filtered = self.lines.filter_time_range(
-            start, start.shift(seconds=max_travel), inclusive="both"
-        )
-        if filtered.data.empty:
-            transitlog.warning("no line runs in the time window")
-            return self.empty_results()
-        self.line_cache = self.make_line_cache(filtered)
-        self.nodes = self.make_nodes(
-            filtered.line_stops(geometry=True, stop_names=self.stop_names)
-        )
-        self.edges = self.make_edges(self.transfers.expand_transfers(filtered.data))
 
         sources = self.sources(x, y, start, start_distance, speed)
         if not sources:
-            transitlog.warning("no departure near the start point in the time window")
-            self.line_cache = self.nodes = self.edges = None
+            transitlog.warning("no departure near the start point")
             return self.empty_results()
 
         # node: (timepoint, transfer round) with lowest timepoint
@@ -308,11 +343,4 @@ class TransitGraph:
 
         self._shortest_distance(sources, max_transfers, end_time)
 
-        results = self.format_results(start, end_time)
-
-        # format results into dataframe
-        self.line_cache = None
-        self.nodes = None
-        self.edges = None
-
-        return results
+        return self.format_results(start, end_time)

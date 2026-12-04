@@ -282,17 +282,39 @@ def test_later_round_can_reach_a_node_on_an_earlier_trip():
 
 
 def test_transfers_of_a_boarding_node_are_used_by_a_later_scan():
+    from types import SimpleNamespace
+
     from urbantransit.graph import TransitGraph
 
-    graph = TransitGraph(lines=None, transfers=None, crs="EPSG:2154")
-    # line L: stops 0, 1 and its last stop; a transfer from stop 1 to line M,
-    # catching M's trip 1 (departure 400) from L's trip 0
+    graph = TransitGraph(
+        lines=None, transfers=SimpleNamespace(min_transfer=60), crs="EPSG:2154"
+    )
+    # line L: stops 0, 1 and its last stop; a transfer from stop 1 to line M
     graph.line_cache = {"L": 1}
-    graph.edges = {("L", 1): {("M", 0): [[150, 400], [1]]}}
+    graph.arrivals = {("L", 1): np.array([100]), ("L", LAST_STOP): np.array([200])}
+    graph.departures = {("M", 0): np.array([150, 400])}
+    graph.edges = {("L", 1): [("M", 0)]}
     graph.search_results, graph.transferred = {}, {}
 
     # boarded at stop 1 first: no transfer from the boarding stop
     assert graph.parse_line((("L", 1), 0), 0, end_time=1000) == []
     # boarded at stop 0 on the same trip: stop 1 is already reached, but its
-    # transfers must be looked for
+    # transfers must be looked for (first departure of M after 100 + 60)
     assert graph.parse_line((("L", 0), 0), 0, end_time=1000) == [(("M", 0), 1)]
+
+
+def test_shortest_distance_across_the_end_of_the_week(transit_dir):
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
+    graph = transit.graph()
+    # the search window goes past sunday midnight: no error, no service
+    results = graph.shortest_distance(
+        s1.x, s1.y, DayTime("sunday", 23, 30), max_travel=3600, start_distance=100
+    )
+    assert len(results) == 0
+    # the same graph answers another query
+    results = graph.shortest_distance(
+        s1.x, s1.y, DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100
+    )
+    assert len(results) > 0
