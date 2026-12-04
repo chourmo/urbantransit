@@ -206,3 +206,27 @@ def test_times_going_backwards_are_converted_with_a_warning(tmp_path, caplog):
         feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
     assert "times go backwards in 1 trips" in caplog.text
     assert len(feed.lines) > 0
+
+
+def test_unsorted_stop_times(tmp_path, feed):
+    """stop_times rows in any order give the same lines as sorted rows."""
+    from conftest import FILES, write_feed
+
+    def summary(lines):
+        df = lines.assign(n=lines["departure"].map(len))
+        return sorted(zip(df["name"], df["stop_sequence"], df["n"]))
+
+    header, *rows = FILES["stop_times.txt"].strip().split("\n")
+    variants = {
+        # every row reversed: trips and stops in reverse order
+        "reversed": [header, *reversed(rows)],
+        # a single trip out of order (TA1 stops 3 and 2 swapped) in a file
+        # otherwise sorted
+        "one_trip": [header, rows[0], rows[2], rows[1], *rows[3:]],
+    }
+    for name, lines in variants.items():
+        path = write_feed(
+            tmp_path / name, **{"stop_times.txt": "\n".join(lines) + "\n"}
+        )
+        unsorted = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+        assert summary(unsorted.lines) == summary(feed.lines), name

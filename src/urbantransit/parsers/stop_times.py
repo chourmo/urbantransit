@@ -28,25 +28,28 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
 
     def set_sequence_id(
         self, id: str = 'trip_id', name: str = 'seq_id'
-    ) -> pd.DataFrame:
-        """returns an index for each continuous sequence"""
+    ) -> None:
+        """Sort stop_times by trip and stop_sequence, and number each trip.
+
+        Rows may be in any order in the file: rows of a trip are grouped and
+        sorted by stop_sequence (stable sort, rows with the same stop_sequence
+        keep the file order). Trips keep the order of their first row in the
+        file, so a file already sorted is unchanged. Each trip gets one
+        sequence id, starting at 0.
+        """
         df = self.data
+        position = pd.Series(range(len(df)), index=df.index)
+        first_row = position.groupby(df[id]).transform('min')
+        order = pd.DataFrame(
+            {'_first': first_row.to_numpy(), '_seq': df['stop_sequence'].to_numpy()}
+        )
+        order = order.sort_values(['_first', '_seq'], kind='stable').index
+        if not (order == range(len(df))).all():
+            transitlog.info(f'{self.base_name} : Sort stop_times by trip and stop_sequence')
+            df = df.iloc[order]
 
-        sequenceMask = df.stop_sequence < df.stop_sequence.shift(1)
-        tripMask = df[id] != df[id].shift(1)
-
-        # test if stop_sequence is increasing
-        increasing_test = sequenceMask & tripMask
-        if not increasing_test.any():
-            transitlog.info(
-                f'{self.base_name} : Reorder not properly sorted stop sequences'
-            )
-            df = df.sort_values([id, 'stop_sequence'], ascending=True)
-            sequenceMask = df.stop_sequence < df.stop_sequence.shift(1)
-            tripMask = df[id] != df[id].shift(1)
-
-        index = sequenceMask | tripMask
-        df[name] = index.fillna(False).astype('uint32[pyarrow]').cumsum()
+        new_trip = (df[id] != df[id].shift(1)).fillna(False)
+        df[name] = new_trip.astype('uint32[pyarrow]').cumsum()
         self.data = df
         return None
 
