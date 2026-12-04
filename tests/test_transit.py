@@ -196,3 +196,26 @@ def test_old_transfers_file_is_rejected(transit_dir):
 
     with pytest.raises(RuntimeError, match="older urbantransit"):
         Transfers.from_parquet(transit_dir)
+
+
+def test_shortest_distance_without_service(transit_dir):
+    """No line runs in the time window: empty results, no error."""
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
+    results = transit.graph().shortest_distance(
+        s1.x, s1.y, DayTime("tuesday", 3, 0), max_travel=1800, start_distance=100
+    )
+    assert len(results) == 0
+
+
+def test_shortest_distance_far_from_network(transit_dir):
+    """Lines run, but no stop is within walking distance: empty results."""
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
+    results = transit.graph().shortest_distance(
+        s1.x + 50_000, s1.y, DayTime("tuesday", 7, 55), max_travel=1800, start_distance=100
+    )
+    assert len(results) == 0
+    assert {"transfers", "stop_gid", "time"} <= set(results.columns)

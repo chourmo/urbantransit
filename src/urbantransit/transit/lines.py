@@ -205,6 +205,8 @@ class Lines:
                 include start, end, both or None
         """
         df = self.data.copy()
+        if df.empty:
+            return Lines(df, self.year, self.week)
 
         # filter either departures and arrivals in range
         mask = df["departure"].listarray.is_between(
@@ -230,8 +232,10 @@ class Lines:
 
         df = df.loc[df.line_gid.isin(in_range.values)].copy()
         transitlog.info(
-            f"{full_length - len(in_range)} / {full_length} rows fully out of range"
+            f"{full_length - len(df)} / {full_length} rows fully out of range"
         )
+        if df.empty:
+            return Lines(self.data.iloc[0:0].copy(), self.year, self.week)
 
         # fill _start and _end with dummy value to find min and max with na
         dummy = df["_start"].max() + 1

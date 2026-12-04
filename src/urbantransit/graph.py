@@ -115,6 +115,13 @@ class TransitGraph:
         sources = sources.set_index(["line_gid", "stop_sequence"])["timepoint"]
         return list(sources.to_dict().items())
 
+    def empty_results(self) -> gpd.GeoDataFrame:
+        """Results without any reached node, with the usual columns"""
+        index = pd.MultiIndex.from_arrays([[], []], names=["line_gid", "stop_sequence"])
+        cols = ["transfers", "stop_gid", "stop_name", "route_gid", "agency_gid", "time"]
+        df = pd.DataFrame({c: [] for c in cols}, index=index)
+        return gpd.GeoDataFrame(df, geometry=gpd.GeoSeries([], crs=self.crs, index=index))
+
     def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
         """convert results to dataframe with line_gid and stop_sequence index, transfer, time and geometry columns"""
 
@@ -266,6 +273,9 @@ class TransitGraph:
         filtered = self.lines.filter_time_range(
             start, start.shift(seconds=max_travel), inclusive="both"
         )
+        if filtered.data.empty:
+            transitlog.warning("no line runs in the time window")
+            return self.empty_results()
         self.line_cache = self.make_line_cache(filtered)
         self.nodes = self.make_nodes(
             filtered.line_stops(geometry=True, stop_names=self.stop_names)
@@ -273,6 +283,10 @@ class TransitGraph:
         self.edges = self.make_edges(self.transfers.expand_transfers(filtered.data))
 
         sources = self.sources(x, y, start, start_distance, speed)
+        if not sources:
+            transitlog.warning("no departure near the start point in the time window")
+            self.line_cache = self.nodes = self.edges = None
+            return self.empty_results()
 
         self.search_results = {}  # node:(timepoint, transfer round) with lowest timepoint
 
