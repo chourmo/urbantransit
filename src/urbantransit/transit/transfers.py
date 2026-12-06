@@ -108,6 +108,25 @@ def _any_within(
     return result
 
 
+def _lexicographic_key(df: pd.DataFrame, cols: list) -> tuple | None:
+    """One int64 per row, in the lexicographic order of the values of cols:
+    the sorted codes of each column combined, equal for equal values. Also
+    returns the number of codes of each column. None if a column has
+    missing values, or if the codes do not fit in an int64."""
+    if df[cols].isna().any(axis=None):
+        return None
+    key = np.zeros(len(df), dtype="int64")
+    sizes = []
+    for c in cols:
+        codes, uniques = pd.factorize(df[c], sort=True)
+        size = max(len(uniques), 1)
+        if np.prod(sizes + [size], dtype=float) >= 2**62:
+            return None
+        sizes.append(size)
+        key = key * size + codes
+    return key, sizes
+
+
 class Transfers:
     """Class to store transfer dataframe and metadata used to create it"""
 
@@ -203,7 +222,22 @@ class Transfers:
             filter_distance="highest",
             drop_same="line_gid",
         )
-        df = df.drop(columns=["max_dist", "to_to_max_dist"])
+        # only the columns used below: the filters copy every column they keep
+        df = df[
+            [
+                "line_gid",
+                "stop_sequence",
+                "_min_arr",
+                "_max_arr",
+                "_row",
+                "to_line_gid",
+                "to_stop_sequence",
+                "to__min_dep",
+                "to__max_dep",
+                "to__row",
+                "distance",
+            ]
+        ]
         transitlog.info(f"{len(df)} base transfers")
         _l = max(len(df), 1)  # avoid dividing by zero in the logs below
 
@@ -260,14 +294,21 @@ class Transfers:
         """Drop duplicates from_line_gid / to_line_gid, keep closest by distance"""
 
         cols = ["line_gid", "stop_sequence", "to_line_gid"]
+        sort_cols = cols + ["distance", "to_stop_sequence"]
         # equal distances (a stop served twice by the target line): keep the
         # earliest target stop, independently of row order
-        df = pairs.sort_values(
-            cols + ["distance", "to_stop_sequence"], ascending=True, kind="stable"
-        )
-        df = df.drop_duplicates(subset=cols, keep="first")
-
-        return df
+        ranked = _lexicographic_key(pairs, sort_cols)
+        if ranked is None:
+            df = pairs.sort_values(sort_cols, ascending=True, kind="stable")
+            return df.drop_duplicates(subset=cols, keep="first")
+        # as sort_values then drop_duplicates, faster: one stable sort of
+        # integers
+        key, sizes = ranked
+        order = np.argsort(key, kind="stable")
+        group = key[order] // int(np.prod(sizes[len(cols) :]))
+        first = np.ones(len(order), dtype=bool)
+        first[1:] = group[1:] != group[:-1]
+        return pairs.iloc[order[first]]
 
     @staticmethod
     def _drop_by_time(
