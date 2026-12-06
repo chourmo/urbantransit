@@ -140,6 +140,7 @@ class Transfers:
         dists: DISTANCE_TYPE,
         crs: str,
         speed: float = WALK_SPEED,
+        pruned: bool = False,
     ):
         """data has one row per source node (line_gid, stop_sequence), and the
         lists of its target nodes (to_line_gid, to_stop_sequence) and walking
@@ -152,6 +153,8 @@ class Transfers:
         self.dists = dists
         self.crs = crs
         self.speed = speed
+        # dominated transfers dropped (see TransitGraph.dominated_edges)
+        self.pruned = pruned
 
     @classmethod
     def from_lines(
@@ -435,6 +438,7 @@ class Transfers:
             dists,
             params["crs"],
             params["speed"],
+            params.get("pruned", False),
         )
 
     def to_parquet(self, path: str | Path):
@@ -455,6 +459,7 @@ class Transfers:
             "dists": dists,
             "crs": CRS.from_user_input(self.crs).to_wkt(),
             "speed": float(self.speed),
+            "pruned": bool(self.pruned),
         }
 
         table = pa.Table.from_pandas(self.data, preserve_index=False)
@@ -462,6 +467,43 @@ class Transfers:
         metadata[METADATA_KEY] = json.dumps(params).encode()
         table = table.replace_schema_metadata(metadata)
         pq.write_table(table, Path(path) / self.FILE)
+
+    def without(self, drop: np.ndarray) -> "Transfers":
+        """Transfers without some targets: drop is a boolean array in the
+        order of the values of the target lists (to_line_gid,
+        to_stop_sequence, to_walk), row after row. Rows without any target
+        left are dropped."""
+        cols = ["to_line_gid", "to_stop_sequence", "to_walk"]
+        lists = {}
+        for c in cols:
+            arr = pa.array(self.data[c], from_pandas=True)
+            if isinstance(arr, pa.ChunkedArray):
+                arr = arr.combine_chunks()
+            lists[c] = arr
+        lengths = pc.fill_null(pc.list_value_length(lists[cols[0]]), 0)
+        lengths = lengths.to_numpy(zero_copy_only=False).astype("int64")
+        drop = np.asarray(drop, dtype=bool)
+        if len(drop) != lengths.sum():
+            raise ValueError("drop must have one value per transfer target")
+
+        row = np.repeat(np.arange(len(lengths)), lengths)
+        kept = np.bincount(row[~drop], minlength=len(lengths))
+        rows = kept > 0
+        offsets = pa.array(np.r_[0, np.cumsum(kept[rows])], type=pa.int32())
+        data = self.data.loc[rows].reset_index(drop=True)
+        for c, arr in lists.items():
+            values = arr.flatten().filter(pa.array(~drop))
+            new = pa.ListArray.from_arrays(offsets, values, type=arr.type)
+            data[c] = pd.Series(new, dtype=pd.ArrowDtype(new.type))
+        return Transfers(
+            data,
+            self.min_transfer,
+            self.max_transfer,
+            self.dists,
+            self.crs,
+            self.speed,
+            self.pruned,
+        )
 
     # --------------------------------------------------------------------------------
 

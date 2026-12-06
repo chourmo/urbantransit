@@ -63,6 +63,11 @@ def test_transfers_roundtrip(transit_dir, tmp_path):
     assert loaded.speed == 1.1
     assert len(loaded.data) == len(transit.transfers.data)
     assert "to_walk" in loaded.data.columns
+    assert transit.transfers.pruned and loaded.pruned
+
+    transit.add_transfers(60, 900, 50.0, prune=False)
+    transit.transfers.to_parquet(transit_dir)
+    assert not Transfers.from_parquet(transit_dir).pruned
 
 
 def test_transfer_takes_the_walking_time_or_min_transfer(transit_dir):
@@ -470,6 +475,98 @@ def test_drop_duplicated_lines_keeps_the_order_of_a_stable_sort():
     pd.testing.assert_frame_equal(result, expected(pairs))
     empty = pairs.iloc[0:0]
     pd.testing.assert_frame_equal(Transfers._drop_duplicated_lines(empty), empty)
+
+
+def two_transfers_to_one_stop(walk_from_1):
+    """hand_made_graph with transfers from L's node 1 (arrival 100) and last
+    node 2 (arrival 200) to M's node 3 (departures 150 and 400)"""
+    graph = hand_made_graph()
+    graph.edge_start = np.array([0, 0, 1, 2, 2])
+    graph._edge_count = np.array([0, 1, 1, 0, 0])
+    graph.edge_count = graph._edge_count.tolist()
+    graph.edge_targets = np.array([3, 3])
+    graph.edge_times = np.array([walk_from_1, 60])
+    return graph
+
+
+def test_transfer_boarding_the_same_trip_later_is_dominated():
+    # from node 1: 100 + 60 misses M's trip 0 (150), as from node 2: riding
+    # on to node 2 boards the same trip 1
+    graph = two_transfers_to_one_stop(60)
+    assert graph.dominated_edges().tolist() == [True, False]
+    graph.keep_edges(~graph.dominated_edges())
+    assert graph.edge_count == [0, 0, 1, 0, 0]
+    assert graph.edge_targets.tolist() == [3]
+
+
+def test_transfer_boarding_an_earlier_trip_is_kept():
+    # from node 1: 100 + 50 catches M's trip 0 (150), missed from node 2
+    graph = two_transfers_to_one_stop(50)
+    assert graph.dominated_edges().tolist() == [False, False]
+
+
+def test_pruned_transfers_give_the_same_results(transit_dir):
+    from urbantransit.graph import TransitGraph
+
+    transit = projected(transit_dir)
+    # within 1 km, every stop has transfers to the other line
+    transit.add_transfers(60, 3600, 1000.0, prune=False)
+    full = transit.transfers
+    transit.add_transfers(60, 3600, 1000.0)
+    pruned = transit.transfers
+    n_targets = full.data["to_line_gid"].list.len().sum()
+    assert pruned.data["to_line_gid"].list.len().sum() < n_targets
+
+    graphs = [
+        TransitGraph(transit.lines, full, transit.crs, prune_transfers=False),
+        TransitGraph(transit.lines, full, transit.crs),
+        TransitGraph(transit.lines, pruned, transit.crs),
+    ]
+    for graph in graphs:
+        graph.prepare()
+    # prepare drops the same transfers as add_transfers
+    assert len(graphs[1].edge_targets) == len(graphs[2].edge_targets)
+    assert len(graphs[1].edge_targets) < len(graphs[0].edge_targets)
+
+    stops = transit.stops.data.set_index("stop_id").geometry
+    for stop in ["S1", "B1"]:
+        for hour in [7, 8, 12]:
+            args = dict(
+                x=stops[stop].x,
+                y=stops[stop].y,
+                start=DayTime("tuesday", hour, 0),
+                max_travel=7200,
+                start_distance=100,
+            )
+            expected = graphs[0].shortest_distance(**args)
+            for graph in graphs[1:]:
+                pd.testing.assert_frame_equal(graph.shortest_distance(**args), expected)
+
+
+def test_transfers_without_some_targets(transit_dir):
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 3600, 1000.0, prune=False)
+    transfers = transit.transfers
+    lengths = transfers.data["to_line_gid"].list.len().to_numpy()
+    offsets = np.r_[0, np.cumsum(lengths)]
+    # drop all targets of the first row, and the first target of a later row
+    # with two targets or more
+    row = 1 + int(np.flatnonzero(lengths[1:] >= 2)[0])
+    drop = np.zeros(lengths.sum(), dtype=bool)
+    drop[: lengths[0]] = True
+    drop[offsets[row]] = True
+    result = transfers.without(drop)
+
+    assert len(result.data) == len(transfers.data) - 1
+    kept = result.data.iloc[row - 1]
+    before = transfers.data.iloc[row]
+    assert (kept["line_gid"], kept["stop_sequence"]) == (
+        before["line_gid"],
+        before["stop_sequence"],
+    )
+    for col in ["to_line_gid", "to_stop_sequence", "to_walk"]:
+        assert list(kept[col]) == list(before[col])[1:]
+        assert result.data[col].dtype == transfers.data[col].dtype
 
 
 def test_line_scan_stops_after_the_end_time():
