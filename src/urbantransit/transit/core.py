@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 import pandas as pd
 import pyarrow as pa
 from pyproj import CRS
-from sklearn.cluster import DBSCAN
 
 from ..constants import WALK_SPEED
 from ..utils.time import WEEKDAYS, DayTime, day_from_seconds, seconds_to_text
@@ -343,6 +342,10 @@ class Transit:
     def clusters(self, max_distance: int, min_samples: int) -> pd.DataFrame:
         """Return polygon with clusters of stops, within max_distance and
         min_samples size"""
+
+        # imported here: the rest of the package works without scikit-learn,
+        # which some Python distributions (QGIS 4.4 on macOS) ship broken
+        from sklearn.cluster import DBSCAN
 
         line_stops = self.lines.line_stops(geometry=True)[
             ["geometry", "route_gid", "stop_gid"]
