@@ -1,11 +1,13 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 from pyproj import CRS
 
 from ..constants import WALK_SPEED
+from ..utils.logging import transitlog
 from ..utils.time import WEEKDAYS, DayTime, day_from_seconds, seconds_to_text
 from .agencies import Agencies
 from .lines import Lines
@@ -210,6 +212,7 @@ class Transit:
         max_transfer: int,
         dist: DISTANCE_TYPE,
         speed: float = WALK_SPEED,
+        prune: bool = True,
     ):
         """Build transfer metadata for the current network.
 
@@ -227,21 +230,45 @@ class Transit:
             route-type mapping.
         speed : float, default=1.1
             Walking speed in metres (CRS units) per second, about 4 km/h.
+        prune : bool, default=True
+            Drop the transfers that no search needs: for every trip, a
+            transfer from a later stop of the same line boards an earlier or
+            equal trip at an earlier or equal stop of the same target line
+            (see TransitGraph.dominated_edges). Search results are the same.
 
         Notes
         -----
         This creates or updates the transfer layer used for route connectivity
         and graph traversal computations.
         """
-        self.transfers = Transfers.from_lines(
+        transfers = Transfers.from_lines(
             self.lines.data, min_transfer, max_transfer, dist, self.crs, speed
         )
+        if prune and not transfers.data.empty:
+            from ..graph import TransitGraph
+
+            graph = TransitGraph(self.lines, transfers, self.crs, prune_transfers=False)
+            graph.prepare()
+            n_targets = int(transfers.data["to_line_gid"].list.len().fillna(0).sum())
+            drop = np.zeros(n_targets, dtype=bool)
+            drop[graph._edge_flat[graph.dominated_edges()]] = True
+            transfers = transfers.without(drop)
+            transitlog.info(f"{drop.sum()} dominated transfers dropped")
+        transfers.pruned = prune
+        self.transfers = transfers
 
     # ----------------------------------------------------------------------
     # Graph creation
 
-    def graph(self) -> "TransitGraph":
+    def graph(self, prune_transfers: bool = True) -> "TransitGraph":
         """Return a graph view of the transport network.
+
+        Parameters
+        ----------
+        prune_transfers : bool, default=True
+            Drop the transfers that no search needs when the graph is
+            prepared (see TransitGraph.dominated_edges), unless they were
+            dropped by add_transfers.
 
         Returns
         -------
@@ -253,7 +280,9 @@ class Transit:
         stop_names = None
         if self.stops is not None and "stop_name" in self.stops.data.columns:
             stop_names = self.stops.data["stop_name"]
-        return TransitGraph(self.lines, self.transfers, self.crs, stop_names)
+        return TransitGraph(
+            self.lines, self.transfers, self.crs, stop_names, prune_transfers
+        )
 
     # ----------------------------------------------------------------------
     # Statistics

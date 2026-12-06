@@ -72,13 +72,19 @@ class TransitGraph:
         transfers: "Transfers",
         crs: str,
         stop_names: pd.Series | None = None,
+        prune_transfers: bool = True,
     ):
-        """stop_names: optional Series of stop names indexed by stop_gid, used
+        """prune_transfers: drop the transfer edges that no search needs (see
+        dominated_edges) when the graph is prepared, unless transfers are
+        already pruned (add_transfers with prune=True).
+
+        stop_names: optional Series of stop names indexed by stop_gid, used
         for the last stop of each line in results"""
         self.crs = crs
         self.lines = lines
         self.transfers = transfers
         self.stop_names = stop_names
+        self.prune_transfers = prune_transfers
 
         # data used for queries, built once by prepare() on the first query
         self.nodes = None  # node attributes, in node order
@@ -96,6 +102,7 @@ class TransitGraph:
         self.edge_count = None  # node -> number of transfers (list)
         self.edge_targets = None  # transfer -> target node (numpy)
         self.edge_times = None  # transfer -> transfer time in seconds (numpy)
+        self._edge_flat = None  # transfer -> position in Transfers.data lists
 
         # search state
         self.search_results = {}  # node: (timepoint, transfer round)
@@ -192,6 +199,10 @@ class TransitGraph:
             self.lines.line_stops(geometry=True, stop_names=self.stop_names)
         )
         self.make_edges(self.transfers.data)
+        if self.prune_transfers and not getattr(self.transfers, "pruned", False):
+            dominated = self.dominated_edges()
+            self.keep_edges(~dominated)
+            transitlog.info(f"{dominated.sum()} dominated transfers dropped")
 
     def node_ids(self, line_gid, stop_sequence) -> np.ndarray:
         """Node ids of (line_gid, stop_sequence) pairs, LAST_STOP for the last
@@ -243,8 +254,13 @@ class TransitGraph:
         source, target, transfer = source[keep], target[keep], transfer[keep]
 
         order = np.argsort(source, kind="stable")
-        source, target = source[order], target[order]
-        self.edge_times = transfer[order]
+        # position of each edge in the flat target lists of transfers
+        self._edge_flat = np.flatnonzero(keep)[order]
+        self._set_edges(source[order], target[order], transfer[order])
+
+    def _set_edges(self, source, target, transfer):
+        """Edge arrays from edges sorted by source node"""
+        self.edge_times = transfer
         nodes = np.arange(len(self.last_node))
         self.edge_start = np.searchsorted(source, nodes, side="left")
         self._edge_count = (
@@ -252,6 +268,76 @@ class TransitGraph:
         )
         self.edge_count = self._edge_count.tolist()
         self.edge_targets = target
+
+    def keep_edges(self, keep: np.ndarray):
+        """Keep the transfer edges where keep (boolean, in edge order) is True"""
+        source = np.repeat(np.arange(len(self.last_node)), self._edge_count)
+        if self._edge_flat is not None:
+            self._edge_flat = self._edge_flat[keep]
+        self._set_edges(source[keep], self.edge_targets[keep], self.edge_times[keep])
+
+    def dominated_edges(self) -> np.ndarray:
+        """Transfer edges that no search needs, as a boolean array in edge
+        order.
+
+        An edge from the node of line L at stop i to the node of line M at
+        stop j is dominated if, for every trip of L, an edge from a later
+        stop of L (i' > i) to an earlier or equal stop of M (j' <= j)
+        boards an earlier or equal trip of M. A search that rides the trip
+        of L past i also rides it to i' (or reaches i' with an earlier
+        trip), and the dominating edge reaches every node of M that the
+        dominated one reaches, as early and with as many transfers. Searches
+        give the same results without dominated edges; paths may transfer
+        at a later stop, for the same arrival.
+
+        A dominated edge is dominated by an edge that is not (the edge from
+        the latest stop of a chain of dominated edges): all dominated edges
+        can be dropped together."""
+        n_edges = len(self.edge_targets)
+        dominated = np.zeros(n_edges, dtype=bool)
+        if n_edges < 2:
+            return dominated
+        n_nodes = len(self.last_node)
+        source = np.repeat(np.arange(n_nodes, dtype="int64"), self._edge_count)
+        target = self.edge_targets.astype("int64")
+        arrivals = np.frombuffer(self.arrivals, dtype="int32").astype("int64")
+        start, end = self._time_start, self.time_end
+
+        # edges of a pair of lines (a line is numbered by its last node),
+        # sorted by source node
+        group = self._last_node[source] * n_nodes + self._last_node[target]
+        order = np.argsort(group, kind="stable")
+        new_group = np.r_[True, group[order][1:] != group[order][:-1]]
+        # a group has an edge to compare if its targets do not increase with
+        # its sources (an edge to an earlier or equal stop from a later stop)
+        dst = target[order]
+        not_after = np.r_[False, (dst[1:] <= dst[:-1]) & ~new_group[1:]]
+        first = np.flatnonzero(new_group)
+        compared = np.logical_or.reduceat(not_after, first)
+        bounds = np.r_[first, len(order)]
+        for i in np.flatnonzero(compared):
+            edges = order[bounds[i] : bounds[i + 1]]
+            src, dst = source[edges], target[edges]
+            # later[a, b]: edge b leaves from a later stop to an earlier or
+            # equal stop than edge a
+            later = (src[None, :] > src[:, None]) & (dst[None, :] <= dst[:, None])
+            if not later.any():
+                continue
+            # trip of M boarded with each edge, for every trip of L (the
+            # nodes of L have the same trips): the number of trips of M if
+            # none
+            n_trips = end[src[0]] - start[src[0]]
+            pos = start[src][:, None] + np.arange(n_trips)
+            threshold = arrivals[pos] + self.edge_times[edges][:, None]
+            found = np.searchsorted(
+                self.departure_keys, dst[:, None] * self.step + threshold
+            )
+            trips = np.minimum(found, end[dst][:, None]) - start[dst][:, None]
+            # earliest trip boarded by a later edge, for each edge and trip
+            no_trip = np.iinfo("int64").max
+            best = np.where(later[:, :, None], trips[None, :, :], no_trip).min(axis=1)
+            dominated[edges] = (best <= trips).all(axis=1)
+        return dominated
 
     # ----------------------------------------------------------------
     # graph traversal
@@ -1007,6 +1093,7 @@ class TransitGraph:
         graph.transfers = SimpleNamespace(min_transfer=self.transfers.min_transfer)
         graph.nodes = self.nodes[["geometry"]]
         graph._results_template = None
+        graph._edge_flat = None
         graph._best_threshold = None
         graph._node_points = None
         graph._line_offset = graph._n_arcs = None
