@@ -403,6 +403,75 @@ def test_transfer_waits_for_the_walk():
     assert graph.round_transfers(end_time=1000) == [(3, 0)]
 
 
+def test_transfers_to_one_node_keep_the_lowest_threshold():
+    from urbantransit.graph import NO_THRESHOLD
+
+    # two transfers from node 1 (arrival 100) to node 3: a 300 s walk misses
+    # M's trip 0 (150), a 50 s walk catches it. Searches keep the lowest
+    # threshold of a target node, paths keep all transfers: same boardings
+    for track in (False, True):
+        graph = hand_made_graph()
+        graph.edge_start = np.array([0, 0, 2, 2, 2])
+        graph._edge_count = np.array([0, 2, 0, 0, 0])
+        graph.edge_count = graph._edge_count.tolist()
+        graph.edge_targets = np.array([3, 3])
+        graph.edge_times = np.array([300, 50])
+        graph._track = track
+        graph.parse_line((0, 0), 0, end_time=1000)
+        assert graph.round_transfers(end_time=1000) == [(3, 0)]
+        if not track:
+            # no threshold is kept for the next round
+            assert (graph._best_threshold == NO_THRESHOLD).all()
+
+
+def test_scan_lines_of_a_round():
+    graph = hand_made_graph()
+    # both lines in one call, as parse_line one after the other
+    graph.scan_lines([(0, 0), (3, 1)], 0, end_time=1000)
+    assert graph.search_results == {
+        0: (0, 0, 0),
+        1: (0, 0, 0),
+        2: (0, 0, 0),
+        3: (1, 0, 3),
+        4: (1, 0, 3),
+    }
+
+
+def test_drop_duplicated_lines_keeps_the_order_of_a_stable_sort():
+    rng = np.random.default_rng(0)
+    n = 2000
+    pairs = pd.DataFrame(
+        {
+            "line_gid": pd.array(
+                rng.integers(0, 3, n).astype("uint64") * 2**62, dtype="uint64[pyarrow]"
+            ),
+            "stop_sequence": pd.array(rng.integers(0, 4, n), dtype="uint32[pyarrow]"),
+            "to_line_gid": pd.array(rng.integers(0, 5, n), dtype="uint64[pyarrow]"),
+            # many equal distances
+            "distance": rng.integers(0, 3, n) * 1.5,
+            "to_stop_sequence": pd.array(
+                rng.integers(0, 3, n), dtype="uint32[pyarrow]"
+            ),
+            "row": np.arange(n),
+        },
+        index=rng.permutation(n),
+    )
+    cols = ["line_gid", "stop_sequence", "to_line_gid"]
+
+    def expected(df):
+        df = df.sort_values(cols + ["distance", "to_stop_sequence"], kind="stable")
+        return df.drop_duplicates(subset=cols, keep="first")
+
+    result = Transfers._drop_duplicated_lines(pairs)
+    pd.testing.assert_frame_equal(result, expected(pairs))
+    # missing values: sorted last, as pandas
+    pairs.loc[pairs.index[::7], "distance"] = np.nan
+    result = Transfers._drop_duplicated_lines(pairs)
+    pd.testing.assert_frame_equal(result, expected(pairs))
+    empty = pairs.iloc[0:0]
+    pd.testing.assert_frame_equal(Transfers._drop_duplicated_lines(empty), empty)
+
+
 def test_line_scan_stops_after_the_end_time():
     graph = hand_made_graph()
     # L arrives at node 1 at 100 and at its last stop at 200

@@ -4,6 +4,7 @@ import pickle
 import tempfile
 from array import array
 from concurrent.futures import ProcessPoolExecutor
+from itertools import chain
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,10 @@ if TYPE_CHECKING:
 # departure search keys are node * STEP + time: STEP must be larger than any
 # time, in seconds from Monday 00:00
 MIN_STEP = 2**21
+# no transfer threshold of a node, in round_transfers
+NO_THRESHOLD = np.iinfo("int64").max
+# dtype of result times
+TIME_DTYPE = pd.ArrowDtype(pa.int64())
 
 
 def _flat_lists(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
@@ -73,6 +78,10 @@ class TransitGraph:
         self.time_end = None  # node -> end of its times block (numpy)
         self.arrivals = None  # arrival times (int32 array), unused for node 0
         self.departure_keys = None  # node * step + departure time (numpy int64)
+        self._departures = None  # departure times (int64 array), built lazily
+        self._results_template = None  # nodes as results, built lazily
+        self._best_threshold = None  # node -> lowest transfer threshold
+        self._node_points = None  # node geometries (numpy), built lazily
         self.edge_start = None  # node -> first transfer (numpy)
         self.edge_count = None  # node -> number of transfers (list)
         self.edge_targets = None  # transfer -> target node (numpy)
@@ -81,8 +90,9 @@ class TransitGraph:
         # search state
         self.search_results = {}  # node: (timepoint, transfer round)
         self.transferred = {}  # node: lowest timepoint whose transfers are known
-        self._pending_nodes = []  # nodes reached in this round with transfers
-        self._pending_arrivals = []
+        # nodes reached in this round with transfers, and their arrival
+        self._pending_nodes = array("q")
+        self._pending_arrivals = array("q")
         # path tracking (shortest_path): scan (timepoint, boarding node) of the
         # pending nodes, and the source of each boarding:
         # (round, node, timepoint) -> (arrival node, its timepoint, its boarding)
@@ -92,6 +102,7 @@ class TransitGraph:
         # lazily built for path legs
         self._arc_geometries = None
         self._arc_info = None
+        self._empty_path = None
 
     # ----------------------------------------------------------------
     # data built once
@@ -244,7 +255,9 @@ class TransitGraph:
         ids = np.sort(ids)
         # no departure from the last stop of a line
         ids = ids[ids != self._last_node[ids]]
-        walk = self.nodes.geometry.iloc[ids].distance(P).to_numpy() / speed
+        if self._node_points is None:
+            self._node_points = np.asarray(self.nodes.geometry.array)
+        walk = shapely.distance(self._node_points[ids], P) / speed
         # first departure at or after start + walk (departures are integers)
         threshold = np.ceil(start.to_seconds() + walk).astype("int64")
         found = np.searchsorted(self.departure_keys, ids * self.step + threshold)
@@ -269,8 +282,11 @@ class TransitGraph:
         is its departure, or its arrival for the last stop of a line."""
 
         node = np.fromiter(self.search_results.keys(), dtype="int64")
-        values = np.array(list(self.search_results.values()), dtype="int64")
-        values = values.reshape(-1, 3)
+        values = np.fromiter(
+            chain.from_iterable(self.search_results.values()),
+            dtype="int64",
+            count=3 * len(self.search_results),
+        ).reshape(-1, 3)
         timepoint, transfers = values[:, 0], values[:, 1]
 
         pos = self._time_start[node] + timepoint
@@ -289,10 +305,15 @@ class TransitGraph:
     ) -> gpd.GeoDataFrame:
         """Results dataframe of reached nodes, with line_gid and stop_sequence
         index, transfer, time (relative, in seconds) and geometry columns."""
-        df = self.nodes.iloc[node]
-        df = df.set_index(["line_gid", "stop_sequence"])
-        df.insert(0, "transfers", transfers)
-        df.insert(5, "time", pd.array(time, dtype="int64[pyarrow]"))
+        if self._results_template is None:
+            # nodes with the index and columns of results, built once
+            df = self.nodes.set_index(["line_gid", "stop_sequence"])
+            df.insert(0, "transfers", np.zeros(len(df), dtype="int64"))
+            df.insert(5, "time", pd.array(np.zeros(len(df)), dtype=TIME_DTYPE))
+            self._results_template = df
+        df = self._results_template.iloc[node]
+        df["transfers"] = np.asarray(transfers, dtype="int64")
+        df["time"] = pd.array(np.asarray(time, dtype="int64"), dtype=TIME_DTYPE)
         return df
 
     def format_results(self, start: DayTime, max_arrival: int) -> gpd.GeoDataFrame:
@@ -317,47 +338,85 @@ class TransitGraph:
         """Visit a line from its boarding node on trip timepoint, and keep the
         reached nodes whose transfers must be looked for (see
         round_transfers)."""
+        self.scan_lines((line,), transfer_round, end_time)
 
-        start, timepoint = line
-        # times only increase along a trip: once it reaches a stop after
-        # end_time, the rest of the line is out of the search
-        if self.departure_time(start, timepoint) > end_time:
-            return
+    def _departure_times(self):
+        """Departure times of all positions, without the node keys, as an
+        array read by the scans: a scan reads one value at a time, faster
+        from an array than from a numpy array."""
+        if self._departures is None:
+            trips = self.time_end - self._time_start
+            node = np.repeat(np.arange(len(trips), dtype="int64"), trips)
+            departures = self.departure_keys[:-1] - node * self.step
+            self._departures = array("q", departures.astype("int64").tobytes())
+        return self._departures
+
+    def scan_lines(self, lines, transfer_round, end_time):
+        """Visit lines, each from its boarding node on trip timepoint (see
+        parse_line), in the order of lines.
+
+        All arcs of a line have the same trips: the times of a node are the
+        block after those of the previous node, of the same size, and the
+        times of a trip are one block size apart along the line."""
 
         results = self.search_results
+        get = results.get
         transferred = self.transferred
         track = self._track
         arrivals = self.arrivals
+        departures = self._departure_times()
         time_start = self.time_start
+        last_node = self.last_node
         edge_count = self.edge_count
+        pending_nodes = self._pending_nodes
+        pending_arrivals = self._pending_arrivals
+        pending_scans = self._pending_scans
 
-        for node in range(start, self.last_node[start] + 1):
-            if node != start:
-                arrival = arrivals[time_start[node] + timepoint]
-                if arrival > end_time:
-                    break
+        for start, timepoint in lines:
+            pos = time_start[start] + timepoint
+            # times only increase along a trip: once it reaches a stop after
+            # end_time, the rest of the line is out of the search
+            if departures[pos] > end_time:
+                continue
 
-            # node already reached with an earlier or equal trip
-            value = results.get(node)
-            reached = value is not None and value[0] <= timepoint
-            if not reached:
-                results[node] = (timepoint, transfer_round, start)
+            # the boarding node: already reached with an earlier or equal
+            # trip, the rest of the line was scanned with it
+            value = get(start)
+            if value is not None and value[0] <= timepoint:
+                continue
+            results[start] = (timepoint, transfer_round, start)
 
             # no transfer from the boarding node, to use at least one arc on a
             # line. A node can be reached first as a boarding node: its
             # transfers are then looked for when a later scan rides through it.
-            if node != start and edge_count[node]:
-                done = transferred.get(node)
-                if done is None or timepoint < done:
-                    transferred[node] = timepoint
-                    self._pending_nodes.append(node)
-                    self._pending_arrivals.append(arrival)
-                    if track:
-                        self._pending_scans.append((timepoint, start))
+            last = last_node[start]
+            if last == start:
+                continue
+            size = time_start[start + 1] - time_start[start]
+            for node in range(start + 1, last + 1):
+                pos += size
+                arrival = arrivals[pos]
+                if arrival > end_time:
+                    break
 
-            # the rest of the line was scanned with an earlier or equal trip
-            if reached:
-                break
+                # node already reached with an earlier or equal trip
+                value = get(node)
+                reached = value is not None and value[0] <= timepoint
+                if not reached:
+                    results[node] = (timepoint, transfer_round, start)
+
+                if edge_count[node]:
+                    done = transferred.get(node)
+                    if done is None or timepoint < done:
+                        transferred[node] = timepoint
+                        pending_nodes.append(node)
+                        pending_arrivals.append(arrival)
+                        if track:
+                            pending_scans.append((timepoint, start))
+
+                # the rest of the line was scanned with an earlier or equal trip
+                if reached:
+                    break
 
     def round_transfers(self, end_time: int, next_round: int = 1) -> list:
         """Boardings of the next round: for all transfers of the nodes reached
@@ -366,10 +425,10 @@ class TransitGraph:
         trip of each target node. When tracking paths, records the source of
         each boarding in boarding_sources, for round next_round."""
 
-        node = np.array(self._pending_nodes, dtype="int64")
-        arrival = np.array(self._pending_arrivals, dtype="int64")
+        node = np.frombuffer(self._pending_nodes, dtype="int64")
+        arrival = np.frombuffer(self._pending_arrivals, dtype="int64")
         scans = np.array(self._pending_scans, dtype="int64").reshape(-1, 2)
-        self._pending_nodes, self._pending_arrivals = [], []
+        self._pending_nodes, self._pending_arrivals = array("q"), array("q")
         self._pending_scans = []
 
         # transfer times are at least min_transfer
@@ -384,6 +443,12 @@ class TransitGraph:
         edges = _ranges(self.edge_start[node], count)
         target = self.edge_targets[edges]
         threshold = np.repeat(arrival, count) + self.edge_times[edges]
+        if not self._track:
+            # the earliest boarding of a target node is the first departure
+            # after its lowest threshold: search once per target node, sorted
+            # by node as earliest_boardings returns them. Paths keep all
+            # transfers, to record the source of each boarding.
+            target, threshold = self._lowest_thresholds(target, threshold)
 
         found = np.searchsorted(self.departure_keys, target * self.step + threshold)
         departure = self.departure_keys[found] - target * self.step
@@ -394,7 +459,22 @@ class TransitGraph:
             self._record_sources(
                 next_round, target[ok], timepoint[ok], node[source], scans[source]
             )
-        return self.earliest_boardings(target[ok], timepoint[ok])
+            return self.earliest_boardings(target[ok], timepoint[ok])
+        return list(zip(target[ok].tolist(), timepoint[ok].tolist(), strict=True))
+
+    def _lowest_thresholds(self, target: np.ndarray, threshold: np.ndarray) -> tuple:
+        """Lowest threshold of each target node, sorted by node, without a
+        sort: in an array of all nodes, kept without thresholds between
+        calls."""
+        best = self._best_threshold
+        if best is None or len(best) != len(self.last_node):
+            best = np.full(len(self.last_node), NO_THRESHOLD, dtype="int64")
+            self._best_threshold = best
+        np.minimum.at(best, target, threshold)
+        target = np.flatnonzero(best != NO_THRESHOLD)
+        threshold = best[target]
+        best[target] = NO_THRESHOLD
+        return target, threshold
 
     def _record_sources(self, next_round, target, timepoint, source, scans):
         """Source of the earliest trip of each boarding node: the arrival node,
@@ -426,11 +506,10 @@ class TransitGraph:
     def _shortest_distance(self, sources, max_transfers, end_time):
         # iterate for each transfer round
         for t in range(max_transfers + 1):
-            for line in sources:
-                self.parse_line(line, t, end_time)
+            self.scan_lines(sources, t, end_time)
             if t == max_transfers:
                 # transfers of the last round are not used
-                self._pending_nodes, self._pending_arrivals = [], []
+                self._pending_nodes, self._pending_arrivals = array("q"), array("q")
                 self._pending_scans = []
                 break
             sources = self.round_transfers(end_time, t + 1)
@@ -624,7 +703,9 @@ class TransitGraph:
 
     def empty_path(self) -> gpd.GeoDataFrame:
         """Path without any leg, with the usual columns"""
-        return self._legs_frame([])
+        if self._empty_path is None:
+            self._empty_path = self._legs_frame([])
+        return self._empty_path.copy()
 
     def _path_end(self, results, to_x, to_y, distance, speed, end_time):
         """Last node of the fastest path: the node reached on a line with the
@@ -778,8 +859,16 @@ class TransitGraph:
             cols = [c for c in cols if c in arcs.columns]
             df = arcs[["line_gid", "stop_sequence"] + cols]
             df = df.rename(columns={"name": "route_name"})
-            df = df.set_index(["line_gid", "stop_sequence"])
-            self._arc_info = df.to_dict("index")
+            # Python values, None for missing values: as DataFrame.to_dict,
+            # several times faster
+            values = {c: pa.array(df[c]).to_pylist() for c in df.columns}
+            keys = zip(values.pop("line_gid"), values.pop("stop_sequence"), strict=True)
+            names = list(values)
+            rows = zip(*values.values(), strict=True) if names else [()] * len(df)
+            self._arc_info = {
+                key: dict(zip(names, row, strict=True))
+                for key, row in zip(keys, rows, strict=True)
+            }
         return self._arc_info
 
     # ----------------------------------------------------------------
@@ -897,9 +986,12 @@ class TransitGraph:
         graph.stop_names = None
         graph.transfers = SimpleNamespace(min_transfer=self.transfers.min_transfer)
         graph.nodes = self.nodes[["geometry"]]
+        graph._results_template = None
+        graph._best_threshold = None
+        graph._node_points = None
         graph._line_offset = graph._n_arcs = None
         graph.search_results, graph.transferred = {}, {}
-        graph._pending_nodes, graph._pending_arrivals = [], []
+        graph._pending_nodes, graph._pending_arrivals = array("q"), array("q")
         graph._pending_scans, graph.boarding_sources = [], {}
         graph._track = False
         return graph
