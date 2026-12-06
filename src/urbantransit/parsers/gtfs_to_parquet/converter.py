@@ -5,6 +5,7 @@ from pathlib import Path
 import listandstruct as ls
 import numpy as np
 import pandas as pd
+import pyproj
 from geometryhelpers import (
     Points,
     group_boundingbox,
@@ -36,7 +37,10 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
     path : Path or string
         Path to the GTFS archive or extracted directory.
     crs : str
-        Coordinate reference system used for geometry information.
+        Projected coordinate reference system, in metres, used to cut the
+        shapes between stops (for instance EPSG:2154 in France). The tables
+        are saved in EPSG:4326 whatever this CRS. A geographic CRS (as
+        EPSG:4326) is refused: distances in degrees cut the shapes wrongly.
     week : int
         Week identifier associated with the feed.
     year : int
@@ -80,6 +84,11 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         allow_partial_week: bool = False,
         seed=None,
     ):
+        if pyproj.CRS(crs).is_geographic:
+            raise ValueError(
+                f"crs {crs} is geographic: give a projected CRS in metres "
+                "(as EPSG:2154), used to cut the shapes between stops"
+            )
         self.week = week
         self.year = year
         self.crs = crs
@@ -450,6 +459,9 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         line_gids = line_ids.line_id(df, split_by="route_gid").to_frame("line_gid")
         df = pd.merge(df, line_gids, left_on="seq_id", right_index=True)
         df["_run_start"] = df.groupby("seq_id")["departure"].transform("min")
+        # orders the runs of a line leaving at the same time, the same way
+        # at every stop
+        df["_run_rank"] = timetable.run_rank(df)
         del df["seq_id"]
 
         df = timetable.expand_days_and_compress(df)

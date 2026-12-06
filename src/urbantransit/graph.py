@@ -48,6 +48,16 @@ def _flat_lists(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     return values, lengths
 
 
+def _unsorted_lists(values: np.ndarray, lengths: np.ndarray) -> int:
+    """Number of lists (flat values and lengths) not sorted in ascending
+    order"""
+    decrease = np.flatnonzero(np.diff(values) < 0) + 1
+    # a decrease at the first value of a list is between two lists
+    list_start = np.cumsum(lengths) - lengths
+    inside = decrease[~np.isin(decrease, list_start)]
+    return len(np.unique(np.searchsorted(list_start, inside, side="right")))
+
+
 def _ranges(starts: np.ndarray, lengths: np.ndarray) -> np.ndarray:
     """Concatenation of the ranges [start, start + length)"""
     total = int(lengths.sum())
@@ -137,6 +147,16 @@ class TransitGraph:
         trips = n_trips[line_first_arc]
         if not np.array_equal(n_trips, trips[line_of_arc]):
             raise ValueError("all arcs of a line must have the same trips")
+        # searches find the first departure at or after a time by bisection:
+        # the departures of each arc must be sorted
+        unsorted = _unsorted_lists(departure, n_trips)
+        if unsorted:
+            raise ValueError(
+                f"departures of {unsorted} arcs are not in time order: the "
+                "searches would miss departures. Convert the feed again with "
+                "this version of urbantransit (versions before 0.6.0 did not "
+                "sort them)."
+            )
         node_trips = trips[line_of_node]
         time_start = np.r_[0, np.cumsum(node_trips)[:-1]].astype("int64")
         time_end = time_start + node_trips
