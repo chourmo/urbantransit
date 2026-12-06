@@ -273,6 +273,51 @@ def test_line_splitting_does_not_depend_on_trip_order(tmp_path):
     assert route_c_lines(slow + fast) == 1
 
 
+def test_runs_leaving_together_keep_one_order(tmp_path):
+    """TC1 and TC2 leave S1 together, TC1 is faster: at every stop, the k-th
+    departure of line C is the same run, and departures are sorted, whatever
+    the order of trips in the file."""
+    from conftest import FILES, write_feed
+
+    routes = FILES["routes.txt"] + "RC,,C,Line C,3,3\n"
+    trips = FILES["trips.txt"] + "RC,WK,TC1,1,0\nRC,WK,TC2,1,0\n"
+    fast = [
+        "TC1,09:00:00,09:00:00,S1,1",
+        "TC1,09:05:00,09:05:00,S2,2",
+        "TC1,09:10:00,09:10:00,S3,3",
+    ]
+    slow = [
+        "TC2,09:00:00,09:00:00,S1,1",
+        "TC2,09:06:00,09:06:00,S2,2",
+        "TC2,09:12:00,09:12:00,S3,3",
+    ]
+    for name, order in [("slow_first", slow + fast), ("fast_first", fast + slow)]:
+        stop_times = FILES["stop_times.txt"] + "\n".join(order) + "\n"
+        path = write_feed(
+            tmp_path / name,
+            **{"routes.txt": routes, "trips.txt": trips, "stop_times.txt": stop_times},
+        )
+        feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
+        arcs = feed.lines.loc[feed.lines["name"] == "C"].sort_values("stop_sequence")
+        assert arcs["line_gid"].nunique() == 1
+        departure = [np.asarray(d, dtype="int64") for d in arcs["departure"]]
+        travel = [np.asarray(t, dtype="int64") for t in arcs["travel"]]
+        for dep in departure:
+            assert np.all(np.diff(dep) >= 0)
+        # each day, the fast run first: S1 S2 departures 9:00 9:05 then 9:00 9:06
+        assert (departure[0][:2] - 9 * 3600).tolist() == [0, 0]
+        assert (departure[1][:2] - 9 * 3600).tolist() == [300, 360]
+        # the k-th run of S1 arrives at S2 before the k-th departure from S2
+        assert np.all(departure[0] + travel[0] <= departure[1])
+        assert (travel[0][:2]).tolist() == [300, 360]
+
+
+def test_geographic_crs_is_refused(feed_dir):
+    # distances in degrees would cut the shapes between stops wrongly
+    with pytest.raises(ValueError, match="geographic"):
+        GTFStoParquet(feed_dir, crs="EPSG:4326", year=YEAR, week=WEEK)
+
+
 def _gids(feed) -> dict:
     return {
         "stops": ids(feed.stops.index),

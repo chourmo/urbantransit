@@ -133,18 +133,62 @@ def parse_stoptimes(parser: GTFSParser, trip_ids: pd.Series) -> pd.DataFrame:
     return stops
 
 
+def run_rank(stops: pd.DataFrame) -> np.ndarray:
+    """Rank of the trip of each row within its line_gid, in content order.
+
+    ``stops`` has one row per trip (``seq_id``) and stop, with line_gid,
+    stop_sequence, departure and arrival columns. Trips of a line_gid are
+    ranked by their departures (first stop first), then arrivals, then
+    seq_id: the order in which line_ids chains them, so that a trip never
+    leaves a stop before the arrival of the trip ranked before it. Trips of
+    a line_gid share a stop pattern: they have the same number of rows.
+    """
+    order = stops.sort_values(["line_gid", "seq_id", "stop_sequence"], kind="stable")
+    departure = order["departure"].to_numpy(dtype="int64")
+    arrival = order["arrival"].to_numpy(dtype="int64")
+    seq_id = order["seq_id"].to_numpy()
+
+    rank = np.empty(len(order), dtype="int64")
+    for positions in order.groupby("line_gid", sort=False).indices.values():
+        trips = np.unique(seq_id[positions])
+        n_stops, rest = divmod(len(positions), len(trips))
+        if rest:
+            raise ValueError("trips of a line_gid must have the same stops")
+        dep = departure[positions].reshape(len(trips), n_stops)
+        arr = arrival[positions].reshape(len(trips), n_stops)
+        # np.lexsort sorts by the last key first
+        keys = [np.arange(len(trips))]
+        keys += [arr[:, j] for j in reversed(range(n_stops))]
+        keys += [dep[:, j] for j in reversed(range(n_stops))]
+        trip_rank = np.empty(len(trips), dtype="int64")
+        trip_rank[np.lexsort(keys)] = np.arange(len(trips))
+        rank[positions] = np.repeat(trip_rank, n_stops)
+
+    result = np.empty(len(stops), dtype="int64")
+    result[stops.index.get_indexer(order.index)] = rank
+    return result
+
+
 def expand_days_and_compress(lines):
     """Compress lines by line_gid, results are sorted by line_gid and stop_sequence.
 
-    ``lines`` has one row per trip and stop, with a ``_run_start`` column
-    (first departure of the trip). Departure and arrival lists are sorted
+    ``lines`` has one row per trip and stop, with ``_run_start`` (first
+    departure of the trip) and ``_run_rank`` columns. Departure and arrival
+    lists are sorted
     by run start time, day included: lists are chronological and the k-th
     value of every stop of a line_gid belongs to the same run.
+
+    Runs starting at the same time (two trips leaving the first stop
+    together, one of them faster) are ordered by ``_run_rank`` (see
+    run_rank), the same at every stop: sorting each stop on its own times
+    could give each stop a different order of runs.
     """
 
     df = lines.sort_values(["line_gid", "stop_sequence"], ignore_index=True)
 
-    merged = df.drop(columns=["departure", "arrival", "time", "_run_start"])
+    merged = df.drop(
+        columns=["departure", "arrival", "time", "_run_start", "_run_rank"]
+    )
     merged = merged.drop_duplicates(["line_gid", "stop_sequence"], keep="first")
     merged = merged.reset_index(drop=True)
 
@@ -154,6 +198,7 @@ def expand_days_and_compress(lines):
         "departure",
         "arrival",
         "_run_start",
+        "_run_rank",
         "time",
     ]
     exploded = df[cols].explode("time")
@@ -162,8 +207,9 @@ def expand_days_and_compress(lines):
     exploded["_run_start"] += exploded["time"]
     del exploded["time"]
     exploded = exploded.sort_values(
-        ["line_gid", "stop_sequence", "_run_start"], kind="stable"
+        ["line_gid", "stop_sequence", "_run_start", "_run_rank"], kind="stable"
     )
+    del exploded["_run_rank"]
 
     cols = ["line_gid", "stop_sequence"]
     merged.loc[:, "departure"] = ls.list_array(

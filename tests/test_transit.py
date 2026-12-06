@@ -542,3 +542,19 @@ def test_shortest_distances_match_single_queries(transit_dir, workers):
     numbered = graph.shortest_distances(pairs, workers=1, **args)
     assert set(numbered.index.get_level_values("origin")) <= {0, 1, 2}
     assert len(numbered) == len(many)
+
+
+def test_graph_refuses_departures_out_of_time_order(transit_dir):
+    """Files of urbantransit before 0.6.0 stored departures out of time
+    order: searches by bisection would miss departures."""
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    lines = transit.lines.data
+    # reverse the runs of every arc: the k-th values stay the same run
+    for col in ["departure", "travel"]:
+        lines[col] = pd.Series(
+            [list(reversed(v)) for v in lines[col]], index=lines.index
+        ).astype(lines[col].dtype)
+
+    with pytest.raises(ValueError, match="not in time order"):
+        transit.graph().prepare()
