@@ -558,3 +558,57 @@ def test_graph_refuses_departures_out_of_time_order(transit_dir):
 
     with pytest.raises(ValueError, match="not in time order"):
         transit.graph().prepare()
+
+
+def stop_point(transit, stop_id):
+    """Geometry of a stop, from its GTFS stop_id."""
+    stops = transit.stops.data
+    return stops.loc[stops["stop_id"] == stop_id].geometry.iloc[0]
+
+
+def test_clusters_group_close_stops(transit_dir):
+    transit = projected(transit_dir)
+
+    # S3 (line A) and B2 (line B) are about 10 m apart, other stops are
+    # 400 m or more from any stop: one cluster of two routes
+    clusters = transit.clusters(50, 2)
+    assert len(clusters) == 1
+    assert clusters.crs == transit.crs
+    assert list(clusters.columns) == ["geometry", "cluster_size"]
+    assert clusters["cluster_size"].tolist() == [2]
+    polygon = clusters.geometry.iloc[0]
+    assert polygon.contains(stop_point(transit, "S3"))
+    assert polygon.contains(stop_point(transit, "B2"))
+    assert not polygon.contains(stop_point(transit, "S1"))
+
+    # within 1 km, all stops are in one cluster, still of two routes
+    wide = transit.clusters(1000, 2)
+    assert wide["cluster_size"].tolist() == [2]
+    assert all(wide.geometry.iloc[0].contains(p) for p in transit.stops.data.geometry)
+
+
+def test_clusters_need_min_samples(transit_dir):
+    transit = projected(transit_dir)
+    # no group of three stops within 50 m
+    clusters = transit.clusters(50, 3)
+    assert clusters.empty
+
+
+def test_clusters_count_every_route_of_a_stop(tmp_path):
+    from conftest import FILES, write_feed
+
+    # line B stops at S3 instead of B2: S3 is served by routes A and B
+    stop_times = (
+        FILES["stop_times.txt"]
+        .replace("TB1,08:12:00,08:12:00,B2,2", "TB1,08:12:00,08:12:00,S3,2")
+        .replace("TB2,08:42:00,08:42:00,B2,2", "TB2,08:42:00,08:42:00,S3,2")
+    )
+    feed = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
+    transit = projected(tmp_path / "pq")
+
+    clusters = transit.clusters(50, 1)
+    at_s3 = clusters.loc[clusters.contains(stop_point(transit, "S3"))]
+    assert at_s3["cluster_size"].tolist() == [2]

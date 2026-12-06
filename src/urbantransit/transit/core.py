@@ -361,13 +361,23 @@ class Transit:
         cluster = DBSCAN(eps=max_distance, min_samples=min_samples).fit(
             coords.to_numpy()
         )
-        df = pd.Series(cluster.labels_, index=coords.index).astype("int32[pyarrow]")
-        df = df.to_frame("cluster_id")
-        df["cluster_core"] = df.index.isin(cluster.core_sample_indices_)
+        # one row per stop: core_sample_indices_ are positions in coords
+        positions = pd.RangeIndex(len(coords))
+        df = pd.DataFrame(
+            {
+                "stop_gid": geoms["stop_gid"].to_numpy(),
+                "cluster_id": pd.Series(cluster.labels_).astype("int32[pyarrow]"),
+                "cluster_core": pd.Series(
+                    positions.isin(cluster.core_sample_indices_),
+                    dtype=pd.ArrowDtype(pa.bool_()),
+                ),
+            }
+        )
         df.loc[df.cluster_id == -1, "cluster_id"] = pd.NA
 
-        # merge with stops data
-        df = line_stops.join(df, how="left")
+        # merge with stops data, by stop: every line stop of a stop, so
+        # every route serving it, gets the cluster of the stop
+        df = line_stops.merge(df, on="stop_gid", how="left")
 
         # cluster size without duplicated columns
         cols = ["cluster_id", "route_gid"]
