@@ -11070,6 +11070,7 @@ packages:
   - pyarrow>=26.0.0,<27
   - scikit-learn>=1.9.0,<2
   - numpy
+  - scipy
   - shapely
   - pyproj
   requires_python: '>=3.11'

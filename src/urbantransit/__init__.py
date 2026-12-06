@@ -1,7 +1,9 @@
 __all__ = [
     "DayTime",
+    "EgressTable",
     "GTFSParser",
     "GTFStoParquet",
+    "RoadGraph",
     "Transit",
     "TransitGraph",
     "TransportDataGouv",
@@ -22,6 +24,10 @@ def __getattr__(name: str):
         from .parsers import GTFSParser
 
         return GTFSParser
+    if name in ("EgressTable", "RoadGraph"):
+        from . import roads
+
+        return getattr(roads, name)
     if name == "TransitGraph":
         from .graph import TransitGraph
 
