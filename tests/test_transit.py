@@ -709,3 +709,329 @@ def test_clusters_count_every_route_of_a_stop(tmp_path):
     clusters = transit.clusters(50, 1)
     at_s3 = clusters.loc[clusters.contains(stop_point(transit, "S3"))]
     assert at_s3["cluster_size"].tolist() == [2]
+
+
+# ----------------------------------------------------------------------
+# stop_statistics
+
+H = 3600
+D = 24 * H
+
+
+def statistics_of(transit_dir, times, cutoff_hour=None):
+    """stop_statistics of one stop served by one route at the given times."""
+    transit = Transit.from_directory(transit_dir)
+    ls = transit.lines.line_stops()
+    row = ls.iloc[[0]][["stop_gid", "route_gid", "direction_id"]].copy()
+    row["time"] = [times]
+    transit.lines.line_stops = lambda *args, **kwargs: row
+    stats = transit.stop_statistics(cutoff_hour=cutoff_hour)
+    return stats.set_index("day")[["min", "max", "nb", "amplitude"]]
+
+
+def test_stop_statistics_by_calendar_day(transit_dir):
+    times = [D + 6 * H, D + 22 * H, 2 * D + 1 * H]
+    stats = statistics_of(transit_dir, times)
+    assert stats.loc["tuesday"].tolist() == ["06:00", "22:00", 2, 16 * 60]
+    assert stats.loc["wednesday"].tolist() == ["01:00", "01:00", 1, 0]
+
+
+def test_stop_statistics_cutoff_moves_the_night_to_the_day_before(transit_dir):
+    times = [D + 6 * H, D + 22 * H, 2 * D + 1 * H]
+    stats = statistics_of(transit_dir, times, cutoff_hour=4)
+    assert list(stats.index) == ["tuesday"]
+    assert stats.loc["tuesday"].tolist() == ["06:00", "01:00", 3, 19 * 60]
+
+
+def test_stop_statistics_keeps_a_day_with_only_night_passages(transit_dir):
+    stats = statistics_of(transit_dir, [2 * D + 1 * H, 2 * D + 2 * H], cutoff_hour=4)
+    assert stats.loc["tuesday"].tolist() == ["01:00", "02:00", 2, 60]
+
+
+def test_stop_statistics_wraps_the_end_of_the_week(transit_dir):
+    # 25:00 on Sunday is Monday at 01:00 in calendar days
+    stats = statistics_of(transit_dir, [6 * D + 23 * H, 7 * D + 1 * H])
+    assert stats.loc["sunday"].tolist() == ["23:00", "23:00", 1, 0]
+    assert stats.loc["monday"].tolist() == ["01:00", "01:00", 1, 0]
+    # with a cutoff, it is the end of Sunday, and Monday 01:00 is Sunday too
+    stats = statistics_of(transit_dir, [6 * D + 23 * H, 7 * D + 1 * H, H], 4)
+    assert list(stats.index) == ["sunday"]
+    assert stats.loc["sunday"].tolist() == ["23:00", "01:00", 3, 2 * 60]
+
+
+def test_stop_statistics_counts_every_passage(transit_dir):
+    transit = Transit.from_directory(transit_dir)
+    passages = transit.lines.line_stops()["time"].map(len).sum()
+    for cutoff in (None, 0, 4, 23):
+        stats = transit.stop_statistics(cutoff_hour=cutoff)
+        assert stats["nb"].sum() == passages
+        assert stats["amplitude"].between(0, 24 * 60 - 1).all()
+        assert {"geometry", "stop_name", "name", "agency_name"} <= set(stats.columns)
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "error"),
+    [(24, ValueError), (-1, ValueError), (True, TypeError), (3.0, TypeError)],
+)
+def test_stop_statistics_rejects_a_wrong_cutoff(transit_dir, cutoff, error):
+    with pytest.raises(error):
+        Transit.from_directory(transit_dir).stop_statistics(cutoff_hour=cutoff)
+
+
+# ----------------------------------------------------------------------
+# route_statistics
+
+ROUTE_COLUMNS = ["min", "max", "nb", "amplitude", "headway_mean", "duration_mean"]
+
+
+def route_rows(stats, name, day="monday"):
+    """Rows of the patterns of a route on a day, by first departure."""
+    rows = stats.loc[(stats["name"] == name) & (stats["day"] == day)]
+    return rows.sort_values("min")
+
+
+def test_route_statistics_per_pattern_and_day(transit_dir):
+    stats = Transit.from_directory(transit_dir).route_statistics()
+    # 3 patterns (TA1 + TA3, TA2, B) every day
+    assert len(stats) == 3 * 7
+    assert stats.index.nunique() == 3
+    a = route_rows(stats, "A")
+    assert a[ROUTE_COLUMNS].astype(object).values.tolist() == [
+        ["08:00", "08:30", 2, 30, 30.0, 15.0],
+        ["08:02", "08:02", 1, 0, pd.NA, 6.0],
+    ]
+    b = route_rows(stats, "B").iloc[0]
+    assert b[ROUTE_COLUMNS].tolist() == ["08:10", "08:40", 2, 30, 30.0, 6.0]
+    assert b["headway_median"] == b["headway_max"] == 30.0
+    assert b["duration_min"] == b["duration_max"] == 6.0
+    assert (stats["nb_stops"] == 4).all()
+
+
+def test_route_statistics_geometry_and_length(transit_dir):
+    stats = Transit.from_directory(transit_dir).route_statistics()
+    assert stats.crs == Transit.from_directory(transit_dir).lines.data.crs
+    assert (stats.geom_type == "LineString").all()
+    # S1 to S4: 0.015 degree of longitude at 43.3 degrees north, about 1.2 km
+    a = route_rows(stats, "A").iloc[0]
+    assert a["length"] == pytest.approx(1216, rel=0.02)
+
+
+def test_route_statistics_after_midnight(tmp_path):
+    from conftest import FILES, write_feed
+
+    # TA3 runs at 25:30, after midnight
+    stop_times = (
+        FILES["stop_times.txt"]
+        .replace("TA3,08:30:00,08:30:00", "TA3,25:30:00,25:30:00")
+        .replace("TA3,08:35:00,08:35:00", "TA3,25:35:00,25:35:00")
+        .replace("TA3,08:40:00,08:40:00", "TA3,25:40:00,25:40:00")
+        .replace("TA3,08:45:00,08:45:00", "TA3,25:45:00,25:45:00")
+    )
+    feed = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
+    transit = Transit.from_directory(tmp_path / "pq")
+
+    # calendar days: Monday has the night trip of Sunday, then TA1
+    a = route_rows(transit.route_statistics(), "A").iloc[0]
+    assert a[["min", "max", "nb", "amplitude"]].tolist() == ["01:30", "08:00", 2, 390]
+
+    # service days from 04:00: TA1, then the night trip of Monday
+    a = route_rows(transit.route_statistics(cutoff_hour=4), "A").iloc[0]
+    assert a[["min", "max", "nb", "amplitude"]].tolist() == ["08:00", "01:30", 2, 1050]
+    assert a["headway_mean"] == 1050.0
+
+
+def test_route_statistics_counts_every_trip(transit_dir):
+    transit = Transit.from_directory(transit_dir)
+    trips = 5 * 7
+    for cutoff in (None, 4, 23):
+        assert transit.route_statistics(cutoff_hour=cutoff)["nb"].sum() == trips
+    with pytest.raises(ValueError):
+        transit.route_statistics(cutoff_hour=24)
+
+
+# ----------------------------------------------------------------------
+# reverse_lines and merged route_statistics
+
+REVERSE_TRIPS = """TR1,08:20:00,08:20:00,S4,1
+TR1,08:25:00,08:25:00,S3,2
+TR1,08:30:00,08:30:00,S2,3
+TR1,08:35:00,08:35:00,S1,4
+TR2,09:20:00,09:20:00,S4,1
+TR2,09:25:00,09:25:00,S3,2
+TR2,09:30:00,09:30:00,S2,3
+TR2,09:35:00,09:35:00,S1,4
+"""
+
+
+def reverse_transit(tmp_path, reverse_trips=REVERSE_TRIPS) -> Transit:
+    """Test feed with two trips of line A in direction 1, from S4 to S1."""
+    from conftest import FILES, write_feed
+
+    trips = FILES["trips.txt"] + "RA,WK,TR1,1,1\nRA,WK,TR2,1,1\n"
+    stop_times = FILES["stop_times.txt"] + reverse_trips
+    feed = write_feed(
+        tmp_path / "feed", **{"trips.txt": trips, "stop_times.txt": stop_times}
+    )
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
+    return Transit.from_directory(tmp_path / "pq")
+
+
+def pattern_of(transit, trip_departure, direction=0):
+    """line_gid of the pattern with a departure at the given minute on Monday."""
+    first = transit.lines.data.sort_values("stop_sequence").drop_duplicates("line_gid")
+    first = first.loc[first["direction_id"] == direction]
+    for gid, times in zip(first["line_gid"], first["departure"], strict=True):
+        if trip_departure in list(times):
+            return gid
+    raise KeyError(trip_departure)
+
+
+def test_reverse_lines_pair_the_pattern_with_similar_trips(tmp_path):
+    transit = reverse_transit(tmp_path)
+    pairs = transit.reverse_lines()
+    # TA1 + TA3 (14 trips a week) and TR1 + TR2 (14), not TA2 (7)
+    assert len(pairs) == 1
+    pair = pairs.to_dict("records")[0]
+    assert pair["line_gid"] == pattern_of(transit, 8 * H)
+    assert pair["reverse_line_gid"] == pattern_of(transit, 8 * H + 20 * 60, 1)
+    assert pair["distance"] == 0
+    assert [pair["trips"], pair["reverse_trips"]] == [14, 14]
+    assert [pair["nb_stops"], pair["reverse_nb_stops"]] == [4, 4]
+
+
+def test_reverse_lines_limits(tmp_path):
+    # the reverse trips skip S2: one stop less
+    skip = "\n".join(line for line in REVERSE_TRIPS.splitlines() if ",S2," not in line)
+    transit = reverse_transit(tmp_path, skip + "\n")
+    assert len(transit.reverse_lines()) == 1
+    assert len(transit.reverse_lines(max_stop_difference=0)) == 0
+    assert len(transit.reverse_lines(max_distance=1)) == 0
+    with pytest.raises(ValueError):
+        transit.reverse_lines(min_trips_ratio=2)
+
+
+def test_route_statistics_merge_directions(tmp_path):
+    transit = reverse_transit(tmp_path)
+    stats = transit.route_statistics()
+    merged = transit.route_statistics(merge_directions=True)
+    assert merged["nb"].sum() == stats["nb"].sum() == 7 * 7
+    # 4 patterns, 3 rows a day once the pair is merged
+    assert len(stats) == 4 * 7 and len(merged) == 3 * 7
+
+    forward = pattern_of(transit, 8 * H)
+    reverse = pattern_of(transit, 8 * H + 20 * 60, 1)
+    row = merged.loc[merged["day"] == "monday"].loc[forward]
+    assert row["reverse_line_gid"] == reverse
+    assert pd.isna(row["direction_id"])
+    assert row[["min", "max", "nb", "amplitude"]].tolist() == [
+        "08:00",
+        "09:20",
+        4,
+        80,
+    ]
+    # headways: 30 minutes in direction 0, 60 in direction 1
+    assert row["headway_mean"] == 45.0
+    # durations: 15 minutes twice, then 15 minutes twice
+    assert row["duration_mean"] == 15.0
+    assert row["nb_stops"] == 4
+
+    alone = merged.loc[merged["reverse_line_gid"].isna()]
+    assert set(alone["direction_id"]) == {0}
+    assert alone.index.nunique() == 2
+    with pytest.raises(ValueError):
+        transit.route_statistics(pairs=transit.reverse_lines())
+
+
+def test_reverse_lines_prefers_the_same_number_of_stops(tmp_path):
+    from conftest import FILES, write_feed
+
+    # without TA2, line A in direction 0 is TA1 + TA3: 14 trips, 4 stops.
+    # Direction 1: TR1 alone (7 trips, 4 stops) and TR3 + TR4, which skip S2
+    # (14 trips, 3 stops, about 50 m away by nearest stops)
+    def keep(text):
+        return "".join(line + "\n" for line in text.splitlines() if "TA2" not in line)
+
+    full = "".join(line + "\n" for line in REVERSE_TRIPS.splitlines()[:4])
+    skip = "".join(
+        line.replace("TR1", trip).replace("08:", hour) + "\n"
+        for trip, hour in (("TR3", "06:"), ("TR4", "07:"))
+        for line in REVERSE_TRIPS.splitlines()[:4]
+        if ",S2," not in line
+    )
+    trips = keep(FILES["trips.txt"]) + "RA,WK,TR1,1,1\nRA,WK,TR3,1,1\nRA,WK,TR4,1,1\n"
+    stop_times = keep(FILES["stop_times.txt"]) + full + skip
+    feed = write_feed(
+        tmp_path / "feed", **{"trips.txt": trips, "stop_times.txt": stop_times}
+    )
+    GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
+        tmp_path / "pq"
+    )
+    transit = Transit.from_directory(tmp_path / "pq")
+    forward = pattern_of(transit, 8 * H)
+    same_stops = pattern_of(transit, 8 * H + 20 * 60, 1)
+    assert pattern_of(transit, 7 * H + 20 * 60, 1) != same_stops
+
+    # TR3 + TR4 is closer in trips (ratio 1 against 0.5) and within 200 m,
+    # but TR1 has the same number of stops
+    pairs = transit.reverse_lines(max_distance=200).to_dict("records")
+    assert [(p["line_gid"], p["reverse_line_gid"]) for p in pairs] == [
+        (forward, same_stops)
+    ]
+
+
+def test_add_reverse_lines_is_stored_and_saved(tmp_path):
+    transit = reverse_transit(tmp_path)
+    pairs = transit.add_reverse_lines()
+    forward = pattern_of(transit, 8 * H)
+    reverse = pattern_of(transit, 8 * H + 20 * 60, 1)
+    assert pairs[["line_gid", "reverse_line_gid"]].values.tolist() == [
+        [forward, reverse]
+    ]
+
+    # gids are compared as numpy uint64: pandas can not compare a Python
+    # integer above 2**63 with a uint64 Arrow column
+    data = transit.lines.data
+    gids = data["line_gid"].to_numpy("uint64")
+    values = data["reverse_line_gid"]
+    # every arc of a pattern has the value
+    assert set(values[gids == forward]) == {reverse}
+    assert set(values[gids == reverse]) == {forward}
+    assert values[(gids != forward) & (gids != reverse)].isna().all()
+    # line stops carry it, to match stops of reverse patterns
+    stops = transit.lines.line_stops()
+    on_reverse = stops["line_gid"].to_numpy("uint64") == reverse
+    assert set(stops.loc[on_reverse, "reverse_line_gid"]) == {forward}
+
+    # saved and read back, then used by route_statistics
+    (tmp_path / "saved").mkdir()
+    transit.to_parquet(tmp_path / "saved")
+    loaded = Transit.from_directory(tmp_path / "saved")
+    loaded_gids = loaded.lines.data["line_gid"].to_numpy("uint64")
+    assert set(loaded.lines.data["reverse_line_gid"][loaded_gids == forward]) == {
+        reverse
+    }
+    called = []
+    loaded.reverse_lines = lambda *args, **kwargs: called.append(1)
+    merged = loaded.route_statistics(merge_directions=True)
+    assert not called
+    assert merged["reverse_line_gid"].notna().sum() == 7
+
+    # called again: replaced, not duplicated
+    transit.add_reverse_lines(max_distance=1e-3, max_stop_difference=0)
+    assert list(transit.lines.data.columns).count("reverse_line_gid") == 1
+    assert transit.lines.data["reverse_line_gid"].notna().sum() > 0
+
+
+def test_stored_reverse_lines_without_the_reverse_pattern(tmp_path):
+    transit = reverse_transit(tmp_path)
+    transit.add_reverse_lines()
+    reverse = pattern_of(transit, 8 * H + 20 * 60, 1)
+    data = transit.lines.data
+    transit.lines.data = data.loc[data["line_gid"].to_numpy("uint64") != reverse]
+    merged = transit.route_statistics(merge_directions=True)
+    assert merged["reverse_line_gid"].isna().all()

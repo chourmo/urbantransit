@@ -1,14 +1,16 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import shapely
 from pyproj import CRS
 
 from ..constants import WALK_SPEED
 from ..utils.logging import transitlog
-from ..utils.time import WEEKDAYS, DayTime, day_from_seconds, seconds_to_text
+from ..utils.time import WEEKDAYS, DayTime, seconds_to_text
 from .agencies import Agencies
 from .lines import Lines
 from .stops import Stops
@@ -286,72 +288,47 @@ class Transit:
 
     # ----------------------------------------------------------------------
     # Statistics
-    @staticmethod
-    def _stop_stats_agg(df, aggregators, groupby, col="time"):
-        grped = df.groupby(groupby, sort=True)
-        stats = grped[col].agg(aggregators)
-        stats.loc[:, "nb"] = grped.size().astype("int32[pyarrow]")
-        return stats
+    def stop_statistics(self, cutoff_hour: int | None = None) -> pd.DataFrame:
+        """Return the passages of each route and direction at each stop, per day.
 
-    def stop_statistics(self, cutoff_hour=None):
-        """Return stop statistics per day: first and last time, number of trips.
-        First time after cutoff hour (i.e. start at 3 AM)"""
+        A day is a service day: it starts at ``cutoff_hour`` and lasts 24 hours,
+        so with ``cutoff_hour=4`` a passage at 01:00 on Tuesday belongs to
+        Monday. ``None`` or 0 gives calendar days. Times are wrapped on the
+        week: a passage after midnight on Sunday belongs to Monday, and with a
+        cutoff a passage on Monday before it belongs to Sunday.
 
-        if not (
-            cutoff_hour is None
-            or (isinstance(cutoff_hour, int) and cutoff_hour > 0 and cutoff_hour < 24)
-        ):
-            raise TypeError("cutoff_hour must be None or an integer between 0 and 23")
+        Passages at the last stop of a line (arrivals) are counted.
 
-        df = self.lines.line_stops()[
-            [
-                "stop_gid",
-                "time",
-                "route_gid",
-                "direction_id",
-                "agency_gid",
-                "line_gid",
-                "name",
-                "route_type",
-            ]
-        ]
+        Returns a GeoDataFrame indexed by stop_gid, one row per stop, route,
+        direction and day, with columns route_gid, direction_id, day, min and
+        max (first and last passage, "HH:MM" text), nb (number of passages),
+        amplitude (minutes from first to last passage), name, agency_name,
+        route_type, geometry and stop_name.
+        """
 
-        # expand times and find day
-        expanded = df[["time", "stop_gid", "route_gid", "direction_id"]].explode("time")
-        expanded["day"] = day_from_seconds(expanded["time"])
+        cutoff = _cutoff_seconds(cutoff_hour)
+
+        df = self.lines.line_stops()[["stop_gid", "route_gid", "direction_id", "time"]]
+        df = df.explode("time", ignore_index=True)
+        df["day"], df["time"] = _service_day(df["time"].to_numpy("int64"), cutoff)
 
         grp = ["stop_gid", "route_gid", "direction_id", "day"]
+        stats = df.groupby(grp, sort=True, dropna=False)["time"].agg(
+            ["min", "max", "size"]
+        )
+        stats = stats.rename(columns={"size": "nb"})
+        stats["nb"] = stats["nb"].astype("int32[pyarrow]")
 
-        if cutoff_hour is None:
-            stats = self._stop_stats_agg(expanded, ["min", "max"], grp)
+        amplitude = ((stats["max"] - stats["min"]) / 60).round()
+        stats["amplitude"] = amplitude.astype("int32[pyarrow]")
 
-        else:
-            start = cutoff_hour * 3600
-            end = 3600 * (24 * 7 + cutoff_hour)
-            day_min = dict(zip(WEEKDAYS, range(start, end, 3600 * 24), strict=True))
-            expanded["_cutoff"] = expanded["day"].map(day_min)
-
-            # separate stats for times above and below cutoff
-            mask = expanded["time"] >= expanded._cutoff
-            stats = self._stop_stats_agg(
-                expanded.loc[mask], ["min", "max"], groupby=grp
-            )
-
-            mask = expanded["time"] < expanded._cutoff
-            new_stats = self._stop_stats_agg(
-                expanded.loc[mask], ["max"], groupby=grp
-            ).dropna()
-            stats.loc[stats.index.isin(new_stats.index), ["max", "nbmax"]] = new_stats
-            stats["nb"] = stats["nb"].fillna(0) + stats["nbmax"].fillna(0)
-            stats["nb"] = stats["nb"].astype("int32[pyarrow]")
-            del stats["nbmax"]
-
-        stats["amplitude"] = stats["max"] - stats["min"]
-        stats["amplitude"] = stats["amplitude"].div(60).round().astype("int32[pyarrow]")
-        stats.loc[stats.amplitude < 0, "amplitude"] = stats["amplitude"] + 24 * 60
-
-        stats["min"] = seconds_to_text(stats["min"], year=self.year, week=self.week)
-        stats["max"] = seconds_to_text(stats["max"], year=self.year, week=self.week)
+        stats["min"] = seconds_to_text(
+            stats["min"] + cutoff, year=self.year, week=self.week
+        )
+        stats["max"] = seconds_to_text(
+            stats["max"] + cutoff, year=self.year, week=self.week
+        )
+        stats = stats[["min", "max", "nb", "amplitude"]]
 
         # add route data
         routes = self.agencies.routes(agency_data=True)[
@@ -360,13 +337,322 @@ class Transit:
         stats = pd.merge(stats.reset_index(), routes, on="route_gid", how="left")
 
         # add stop geometry and name
-
         stats = stats.set_index("stop_gid", drop=True)
         stops = self.stops.data[["geometry", "stop_name"]]
         stats = pd.merge(stats, stops, left_index=True, right_index=True, how="left")
 
         stats = stats.set_geometry("geometry", crs=self.stops.data.crs)
         return stats
+
+    def route_statistics(
+        self,
+        cutoff_hour: int | None = None,
+        merge_directions: bool = False,
+        pairs: pd.DataFrame | None = None,
+    ) -> gpd.GeoDataFrame:
+        """Return the trips of each line pattern (line_gid), per day.
+
+        A trip belongs to the service day of its departure from the first
+        stop; days are defined by ``cutoff_hour`` as in stop_statistics.
+
+        Returns a GeoDataFrame indexed by line_gid, one row per line pattern
+        and day with at least one trip, with columns:
+
+        - route_gid, direction_id, day
+        - min and max: first and last departure from the first stop, "HH:MM"
+        - nb: number of trips; amplitude: minutes from min to max
+        - headway_mean, headway_median, headway_max: minutes between
+          consecutive departures of the day, NA with a single trip
+        - duration_mean, duration_min, duration_max: minutes from the
+          departure at the first stop to the arrival at the last stop
+        - nb_stops: number of stops of the pattern
+        - length: length of the pattern in metres (in a UTM projection if the
+          lines CRS is geographic)
+        - name, agency_name, route_type, geometry: the pattern as a line
+
+        With ``merge_directions``, the two patterns of each pair of reverse
+        patterns (``pairs``; by default the reverse_line_gid column of lines
+        stored by add_reverse_lines, else ``reverse_lines()``) give one row per
+        day, indexed by the line_gid of direction 0, with reverse_line_gid
+        the line_gid of direction 1 and direction_id NA. min and max are the
+        first and last departures of both, nb and amplitude cover both,
+        headways are the mean of the two directions (the frequency in one
+        direction), duration_mean is weighted by trips, nb_stops is the
+        highest and length the mean of the two patterns, and geometry is the
+        pattern of direction 0. Patterns without a pair keep their own rows,
+        with a NA reverse_line_gid.
+        """
+
+        cutoff = _cutoff_seconds(cutoff_hour)
+
+        arcs = self.lines.data.sort_values(["line_gid", "stop_sequence"])
+        first = arcs.drop_duplicates("line_gid", keep="first")
+        last = arcs.drop_duplicates("line_gid", keep="last")
+
+        # one row per trip: the k-th value of every arc is the same run
+        start = first[["line_gid", "departure"]].explode("departure")
+        departure = last["departure"].explode().to_numpy("int64")
+        travel = last["travel"].explode().to_numpy("int64")
+        trips = pd.DataFrame({"line_gid": start["line_gid"].to_numpy()})
+        start = start["departure"].to_numpy("int64")
+        trips["day"], trips["time"] = _service_day(start, cutoff)
+        trips["duration"] = (departure + travel - start) / 60
+
+        trips = trips.sort_values(["line_gid", "day", "time"], kind="stable")
+        grouped = trips.groupby(["line_gid", "day"], sort=True)
+        trips["headway"] = grouped["time"].diff() / 60
+        stats = grouped.agg(
+            min=("time", "min"),
+            max=("time", "max"),
+            nb=("time", "size"),
+            headway_mean=("headway", "mean"),
+            headway_median=("headway", "median"),
+            headway_max=("headway", "max"),
+            duration_mean=("duration", "mean"),
+            duration_min=("duration", "min"),
+            duration_max=("duration", "max"),
+        )
+
+        # pattern: stops, length and geometry
+        codes, uniques = pd.factorize(arcs["line_gid"])
+        pattern = pd.DataFrame(index=pd.Index(uniques, name="line_gid"))
+        pattern["nb_stops"] = arcs.groupby("line_gid").size().reindex(uniques) + 1
+        metric = arcs.geometry
+        if metric.crs is not None and metric.crs.is_geographic:
+            metric = metric.to_crs(metric.estimate_utm_crs())
+        pattern["length"] = metric.length.groupby(arcs["line_gid"]).sum()
+        pattern["geometry"] = shapely.line_merge(
+            shapely.multilinestrings(arcs.geometry.to_numpy(), indices=codes)
+        )
+        attributes = first.set_index("line_gid")[
+            ["route_gid", "direction_id", "name", "agency_name", "route_type"]
+        ]
+        stats = stats.reset_index("day").join(pattern, how="left")
+
+        if merge_directions:
+            if pairs is None:
+                pairs = self._stored_reverse_lines()
+            if pairs is None:
+                pairs = self.reverse_lines()
+            stats = _merge_directions(stats, pairs)
+        elif pairs is not None:
+            raise ValueError("pairs is only used with merge_directions=True")
+
+        amplitude = ((stats["max"] - stats["min"]) / 60).round()
+        stats.insert(stats.columns.get_loc("nb") + 1, "amplitude", amplitude)
+        stats["amplitude"] = stats["amplitude"].astype("int32[pyarrow]")
+        stats["nb"] = stats["nb"].astype("int32[pyarrow]")
+        stats["nb_stops"] = stats["nb_stops"].astype("int32[pyarrow]")
+        for col in stats.columns[stats.columns.str.startswith(("headway", "dur"))]:
+            stats[col] = stats[col].round(1).astype("float64[pyarrow]")
+        stats["length"] = stats["length"].round(1).astype("float64[pyarrow]")
+        for col in ("min", "max"):
+            stats[col] = seconds_to_text(
+                stats[col] + cutoff, year=self.year, week=self.week
+            )
+
+        stats = stats.join(attributes, how="left")
+        if merge_directions:
+            paired = stats["reverse_line_gid"].notna().to_numpy()
+            stats.loc[paired, "direction_id"] = pd.NA
+        columns = ["route_gid", "direction_id"]
+        if merge_directions:
+            columns.append("reverse_line_gid")
+        columns += [c for c in stats.columns if c not in columns]
+        stats = stats[columns]
+        return gpd.GeoDataFrame(stats, geometry="geometry", crs=arcs.crs)
+
+    def add_reverse_lines(
+        self,
+        max_distance: float = 100.0,
+        max_stop_difference: int = 2,
+        min_trips_ratio: float = 0.5,
+    ) -> pd.DataFrame:
+        """Store the reverse pattern of each line pattern in lines data.
+
+        Pairs are found by reverse_lines (see it for the parameters). Every
+        arc of a pattern gets a reverse_line_gid column: the line_gid of its
+        pair in the other direction, NA for a pattern without a pair. The
+        column is saved by to_parquet and read back by from_directory; it is
+        replaced if it exists. Filtering lines afterwards can remove the
+        reverse of a pattern: route_statistics only uses pairs whose two
+        patterns are still in the lines.
+
+        Returns the pairs, as reverse_lines.
+        """
+
+        data = self.lines.data
+        if "reverse_line_gid" in data.columns:
+            data = data.drop(columns="reverse_line_gid")
+            self.lines.data = data
+        pairs = self.reverse_lines(max_distance, max_stop_difference, min_trips_ratio)
+
+        forward = pairs["line_gid"].to_numpy("uint64")
+        backward = pairs["reverse_line_gid"].to_numpy("uint64")
+        gids = data["line_gid"].to_numpy("uint64")
+        reverse = np.zeros(len(gids), dtype="uint64")
+        found = np.zeros(len(gids), dtype=bool)
+        for source, target in ((forward, backward), (backward, forward)):
+            position = pd.Index(source).get_indexer(gids)
+            hit = position >= 0
+            reverse[hit] = target[position[hit]]
+            found |= hit
+
+        self.lines.data = data.assign(
+            reverse_line_gid=pd.Series(
+                pd.array(
+                    pa.array(reverse, mask=~found), dtype=pd.ArrowDtype(pa.uint64())
+                ),
+                index=data.index,
+            )
+        )
+        return pairs
+
+    def _stored_reverse_lines(self) -> pd.DataFrame | None:
+        """Pairs from the reverse_line_gid column of lines, None without it.
+
+        Only pairs whose two patterns are in the lines are kept."""
+
+        data = self.lines.data
+        if "reverse_line_gid" not in data.columns:
+            return None
+        cols = ["line_gid", "reverse_line_gid", "direction_id"]
+        patterns = data[cols].drop_duplicates("line_gid")
+        pairs = patterns.loc[
+            (patterns["direction_id"] == 0).fillna(False).astype(bool)
+            & patterns["reverse_line_gid"].isin(patterns["line_gid"]).fillna(False)
+        ]
+        return pairs[["line_gid", "reverse_line_gid"]].reset_index(drop=True)
+
+    def reverse_lines(
+        self,
+        max_distance: float = 100.0,
+        max_stop_difference: int = 2,
+        min_trips_ratio: float = 0.5,
+    ) -> pd.DataFrame:
+        """Return pairs of line patterns (line_gid) running in reverse directions.
+
+        Two patterns can be paired if they belong to the same route, one in
+        direction 0 and the other in direction 1, if their numbers of stops
+        differ by at most ``max_stop_difference``, if the ratio of their
+        numbers of trips in the week (lowest / highest) is at least
+        ``min_trips_ratio`` and if their distance is at most ``max_distance``
+        metres. The distance is the mean distance from each stop of a pattern
+        to the nearest stop of the other, averaged over both patterns: it
+        does not depend on the order of stops.
+
+        Each pattern is in at most one pair. In a route, the pairs minimise
+        the sum of their costs (an optimal assignment), with a cost of
+        distance / max_distance + 1 - trips ratio + 2 x difference in number
+        of stops. Distance and trips ratio add at most 2, less than one stop
+        of difference: for a pattern, a partner with the same number of stops
+        is chosen before one with a different number, then close patterns
+        with similar numbers of trips. Patterns with a missing direction_id
+        are never paired.
+
+        Returns a DataFrame with one row per pair: line_gid (direction 0),
+        reverse_line_gid (direction 1), route_gid, distance (metres),
+        nb_stops, reverse_nb_stops, trips, reverse_trips (trips in the week).
+        """
+
+        from scipy.optimize import linear_sum_assignment
+        from scipy.spatial.distance import cdist
+
+        if max_distance <= 0:
+            raise ValueError("max_distance must be positive")
+        if max_stop_difference < 0:
+            raise ValueError("max_stop_difference must be positive or zero")
+        if not 0 <= min_trips_ratio <= 1:
+            raise ValueError("min_trips_ratio must be between 0 and 1")
+
+        columns = ["line_gid", "stop_sequence", "stop_gid"]
+        points = self.lines.line_stops()[columns]
+        points = points.sort_values(["line_gid", "stop_sequence"])
+        stops = self.stops.data.geometry
+        if stops.crs is not None and stops.crs.is_geographic:
+            stops = stops.to_crs(stops.estimate_utm_crs())
+        xy = stops.get_coordinates().reindex(points["stop_gid"].to_numpy())
+        xy = xy.to_numpy()
+        rows = points.groupby("line_gid", sort=False).indices
+
+        first = self.lines.data.sort_values(["line_gid", "stop_sequence"])
+        first = first.drop_duplicates("line_gid").set_index("line_gid")
+        info = first[["route_gid", "direction_id"]].copy()
+        info["trips"] = first["departure"].map(len)
+        info["nb_stops"] = points.groupby("line_gid").size()
+        direction = info["direction_id"].astype("float64")
+
+        cand = pd.merge(
+            info.loc[direction == 0].reset_index(),
+            info.loc[direction == 1].reset_index(),
+            on="route_gid",
+            suffixes=("", "_reverse"),
+        )
+        cand = cand.rename(
+            columns={
+                "line_gid_reverse": "reverse_line_gid",
+                "trips_reverse": "reverse_trips",
+                "nb_stops_reverse": "reverse_nb_stops",
+            }
+        )
+        ratio = np.minimum(cand["trips"], cand["reverse_trips"]) / np.maximum(
+            cand["trips"], cand["reverse_trips"]
+        )
+        cand["ratio"] = ratio.astype("float64")
+        difference = (cand["nb_stops"] - cand["reverse_nb_stops"]).abs()
+        cand = cand.loc[
+            (difference <= max_stop_difference) & (cand["ratio"] >= min_trips_ratio)
+        ]
+
+        def distance(a, b):
+            d = cdist(xy[rows[a]], xy[rows[b]])
+            return (d.min(axis=1).mean() + d.min(axis=0).mean()) / 2
+
+        cand = cand.assign(
+            distance=[
+                distance(a, b)
+                for a, b in zip(cand["line_gid"], cand["reverse_line_gid"], strict=True)
+            ]
+        )
+        cand = cand.loc[cand["distance"] <= max_distance]
+        difference = (cand["nb_stops"] - cand["reverse_nb_stops"]).abs()
+        cand["cost"] = (
+            cand["distance"] / max_distance
+            + 1
+            - cand["ratio"]
+            + 2 * difference.astype("float64")
+        )
+
+        keep = pd.Series(False, index=cand.index)
+        for _, group in cand.groupby("route_gid", sort=False):
+            a, ai = np.unique(group["line_gid"].to_numpy(), return_inverse=True)
+            b, bi = np.unique(group["reverse_line_gid"].to_numpy(), return_inverse=True)
+            # pairs that are not candidates cost more than any candidate
+            highest = 2.0 + 2 * max_stop_difference
+            matrix = np.full((len(a), len(b)), (highest + 1) * len(group))
+            matrix[ai, bi] = group["cost"].to_numpy()
+            chosen = np.zeros((len(a), len(b)), dtype=bool)
+            chosen[linear_sum_assignment(matrix)] = True
+            keep[group.index] = chosen[ai, bi]
+
+        pairs = cand.loc[keep]
+        pairs = pairs[
+            [
+                "line_gid",
+                "reverse_line_gid",
+                "route_gid",
+                "distance",
+                "nb_stops",
+                "reverse_nb_stops",
+                "trips",
+                "reverse_trips",
+            ]
+        ]
+        pairs = pairs.sort_values(["route_gid", "line_gid"], ignore_index=True)
+        pairs["distance"] = pairs["distance"].round(1).astype("float64[pyarrow]")
+        for col in ("nb_stops", "reverse_nb_stops", "trips", "reverse_trips"):
+            pairs[col] = pairs[col].astype("int32[pyarrow]")
+        return pairs
 
     def clusters(self, max_distance: int, min_samples: int) -> pd.DataFrame:
         """Return polygon with clusters of stops, within max_distance and
@@ -434,3 +720,81 @@ class Transit:
         df["geometry"] = df.convex_hull.buffer(max_distance / 10.0)
 
         return df.reset_index(drop=True).set_geometry("geometry")
+
+
+DAY = 24 * 3600
+
+
+def _cutoff_seconds(cutoff_hour: int | None) -> int:
+    """Start of the service day in seconds, from a cutoff hour (None is 0)."""
+    if cutoff_hour is None:
+        return 0
+    if isinstance(cutoff_hour, bool) or not isinstance(cutoff_hour, int | np.integer):
+        raise TypeError("cutoff_hour must be None or an integer")
+    if not 0 <= cutoff_hour <= 23:
+        raise ValueError("cutoff_hour must be between 0 and 23")
+    return int(cutoff_hour) * 3600
+
+
+def _service_day(times: np.ndarray, cutoff: int) -> tuple[pd.Series, np.ndarray]:
+    """Service day name and seconds from the start of that day, for times in
+    seconds from Monday 00:00. A day starts at ``cutoff`` seconds; times are
+    wrapped on the week."""
+    service = (times - cutoff) % (7 * DAY)
+    days = pd.Series(np.asarray(WEEKDAYS)[service // DAY], dtype="string[pyarrow]")
+    return days, service % DAY
+
+
+def _merge_directions(stats: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFrame:
+    """Merge rows of route statistics (numeric min and max, indexed by
+    line_gid, with a day column) of each pair of reverse patterns."""
+    stats = stats.copy()
+    forward = pairs["line_gid"].to_numpy("uint64")
+    backward = pairs["reverse_line_gid"].to_numpy("uint64")
+
+    # rows of a pair are grouped under the line_gid of direction 0
+    gids = stats.index.to_numpy("uint64")
+    key = gids.copy()
+    position = pd.Index(backward).get_indexer(gids)
+    key[position >= 0] = forward[position[position >= 0]]
+    stats["_key"] = key
+    stats["_weighted"] = stats["duration_mean"] * stats["nb"]
+
+    grouped = stats.groupby(["_key", "day"], sort=True)
+    merged = grouped.agg(
+        min=("min", "min"),
+        max=("max", "max"),
+        nb=("nb", "sum"),
+        headway_mean=("headway_mean", "mean"),
+        headway_median=("headway_median", "mean"),
+        headway_max=("headway_max", "mean"),
+        _weighted=("_weighted", "sum"),
+        duration_min=("duration_min", "min"),
+        duration_max=("duration_max", "max"),
+    )
+    merged.insert(
+        merged.columns.get_loc("_weighted"),
+        "duration_mean",
+        merged.pop("_weighted") / merged["nb"],
+    )
+    merged = merged.reset_index("day")
+
+    # pattern columns: the pattern itself, or both patterns of a pair, with
+    # the geometry of direction 0
+    pattern = stats.loc[~stats.index.duplicated(), ["nb_stops", "length", "_key"]]
+    both = pattern.groupby("_key").agg(
+        nb_stops=("nb_stops", "max"), length=("length", "mean")
+    )
+    merged = merged.join(both, how="left")
+    geometry = stats.loc[~stats.index.duplicated(), "geometry"]
+    merged["geometry"] = geometry.reindex(merged.index).to_numpy()
+
+    index = merged.index.to_numpy("uint64")
+    position = pd.Index(forward).get_indexer(index)
+    reverse = np.zeros(len(index), dtype="uint64")
+    reverse[position >= 0] = backward[position[position >= 0]]
+    merged["reverse_line_gid"] = pd.array(
+        pa.array(reverse, mask=position < 0), dtype=pd.ArrowDtype(pa.uint64())
+    )
+    merged.index = pd.Index(pd.array(index, dtype=stats.index.dtype), name="line_gid")
+    return merged
