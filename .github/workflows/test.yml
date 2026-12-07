@@ -1,0 +1,31 @@
+name: Test
+
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.86.0
+          cache: true
+          locked: true
+          environments: default
+
+      - name: Check package versions
+        run: |
+          pixi run python -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb")); assert p["project"]["version"] == p["tool"]["pixi"]["package"]["version"], "Pixi package version must match project.version"'
+
+      - run: pixi run test

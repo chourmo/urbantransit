@@ -47,6 +47,7 @@ pyproj = "*"
 listandstruct = ">=0.6.1,<0.7"
 geometryhelpers = ">=0.4.3,<0.5"
 urbandata-fr = ">=0.2.0,<0.3"
+pytest = ">=9.2.0,<10"
 
 [tool.pixi.package] 
 name = "urbantransit"
@@ -81,15 +82,14 @@ validate = "python -m urbantransit validate"
 clean = "python -m urbantransit clean"
 parse = "python -m urbantransit parse"
 notebook = { cmd = "marimo edit notebooks/shortest_paths.py", cwd = "." }
+test = "pytest"
+test-network = "pytest -m network"
 
 [tool.pixi.feature.dev.dependencies]
 marimo = "*"
-pytest = ">=9.2.0,<10"
 ruff = ">=0.17.6,<0.18"
 
 [tool.pixi.feature.dev.tasks]
-test = "pytest"
-test-network = "pytest -m network"
 lint = "ruff check src tests"
 format = "ruff format src tests"
 
