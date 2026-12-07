@@ -81,7 +81,6 @@ run = "python -m urbantransit --help"
 validate = "python -m urbantransit validate"
 clean = "python -m urbantransit clean"
 parse = "python -m urbantransit parse"
-notebook = { cmd = "marimo edit notebooks/shortest_paths.py", cwd = "." }
 test = "pytest"
 test-network = "pytest -m network"
 
@@ -90,6 +89,7 @@ marimo = "*"
 ruff = ">=0.17.6,<0.18"
 
 [tool.pixi.feature.dev.tasks]
+notebook = { cmd = "marimo edit notebooks/shortest_paths.py", cwd = "." }
 lint = "ruff check src tests"
 format = "ruff format src tests"
 
