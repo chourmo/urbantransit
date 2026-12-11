@@ -2,7 +2,7 @@
 name = "urbantransit"
 description = "Transform and analyse gtfs in a parquet format"
 license = "MIT"
-version = "0.16.2"
+version = "0.17.0"
 readme = "README.md"
 authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
@@ -51,7 +51,7 @@ pytest = ">=9.2.0,<10"
 
 [tool.pixi.package] 
 name = "urbantransit"
-version = "0.16.2"
+version = "0.17.0"
 
 [tool.pixi.package.build] 
 backend = { name = "pixi-build-python", version = "0.*" }
