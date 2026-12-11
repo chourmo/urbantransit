@@ -424,3 +424,25 @@ def test_former_static_methods_are_still_available(feed):
         {"shape_id": [pd.NA], "shape_dist": [1.0], "stop_gid": [1], "geometry": [None]}
     )
     assert feed.stops_on_shapes(lines, None).tolist() == [1.0]
+
+
+def test_ids_fit_a_signed_int64(feed):
+    # every gid of a conversion is below 2**63: it can be compared with a
+    # Python int or stored as int64
+    tables = {
+        "agencies": feed.agencies.reset_index(),
+        "stops": feed.stops.reset_index(),
+        "routes": feed.routes.reset_index(),
+        "lines": feed.lines,
+    }
+    checked = 0
+    for table in tables.values():
+        for column in table.columns:
+            if column.endswith("_gid") or column in ("from_stop", "to_stop"):
+                values = ids(table[column].dropna())
+                assert (values <= np.iinfo(np.int64).max).all(), column
+                checked += 1
+    assert checked >= 6
+    lines = feed.lines
+    gid = int(ids(lines["line_gid"])[0])
+    assert (lines["line_gid"] == gid).any()

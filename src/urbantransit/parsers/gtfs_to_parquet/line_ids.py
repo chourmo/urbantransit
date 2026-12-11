@@ -7,6 +7,8 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from urbantransit.utils.ids import hash_to_id
+
 
 def _list_rows(series: pd.Series):
     """Read rows of an int ListArray series as 2D numpy arrays.
@@ -160,7 +162,7 @@ def _split_conflicting_lines_min_groups(lines: pd.DataFrame) -> pd.DataFrame:
     # assign via .to_numpy(): hash_pandas_object returns a default
     # RangeIndex, while `lines` keeps its sort_values-reordered index, so
     # a direct Series assignment would silently misalign by label
-    lines["line_gid"] = pd.util.hash_pandas_object(combo, index=False).to_numpy()
+    lines["line_gid"] = hash_to_id(pd.util.hash_pandas_object(combo, index=False))
     lines["line_gid"] = lines["line_gid"].astype("uint64[pyarrow]")
 
     return lines

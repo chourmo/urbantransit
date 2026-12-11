@@ -10,7 +10,17 @@ import pyarrow.compute as pc
 # - comparing with a Python int of 2**63 or more (==, isin with a list)
 #   raises OverflowError.
 # id_array and map_ids avoid both.
+# Ids are below 2**63 (at most MAX_ID): they also fit a signed int64, and a
+# Python int id can be compared with them.
 ID_DTYPE = pd.ArrowDtype(pa.uint64())
+MAX_ID = np.iinfo(np.int64).max
+
+
+def hash_to_id(hashes) -> np.ndarray:
+    """64-bit hashes as ids below 2**63: the highest bit is cleared.
+
+    Hashes already below 2**63 are unchanged."""
+    return np.asarray(hashes, dtype=np.uint64) & np.uint64(MAX_ID)
 
 
 def id_array(values) -> np.ndarray:
@@ -128,10 +138,11 @@ def hash_ids(
     sep: str = "_",
     dtype: str = "uint64[pyarrow]",
 ) -> pd.Series:
-    """Create a unique id of a Series or a Dataframe columns."""
+    """Create a unique id of a Series or a Dataframe columns, below 2**63."""
 
     gid = df[columns].T.agg(sep.join)
-    return pd.util.hash_pandas_object(gid, index=False).astype(dtype)
+    hashes = pd.util.hash_pandas_object(gid, index=False)
+    return pd.Series(hash_to_id(hashes), index=hashes.index).astype(dtype)
 
 
 def intersect_ids(
