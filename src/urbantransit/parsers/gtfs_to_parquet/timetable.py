@@ -11,7 +11,7 @@ from ..parser import GTFSParser
 
 
 def time_for_day(day: pd.Series) -> pd.Series:
-    return 24 * 3600 * day.dt.weekday
+    return 24 * 3600 * day.dt.day_of_week
 
 
 def normalize_sequence(sequence: pd.DataFrame) -> pd.DataFrame:

@@ -72,7 +72,7 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
 
         calendar = calendar.drop(columns=["_shift", "start_date", "end_date", "days"])
 
-        calendar["_dayofweek"] = calendar["date"].dt.dayofweek
+        calendar["_dayofweek"] = calendar["date"].dt.day_of_week
         day_map = {num: day for num, day in zip(range(7), self.WEEKDAYS, strict=True)}
         calendar["_dayofweek"] = calendar["_dayofweek"].map(day_map)
 
