@@ -943,8 +943,41 @@ def test_route_statistics_merge_directions(tmp_path):
     alone = merged.loc[merged["reverse_line_gid"].isna()]
     assert set(alone["direction_id"]) == {0}
     assert alone.index.nunique() == 2
-    with pytest.raises(ValueError):
-        transit.route_statistics(pairs=transit.reverse_lines())
+
+
+def test_route_statistics_reverse_line_gid_per_direction(tmp_path):
+    transit = reverse_transit(tmp_path)
+    forward = pattern_of(transit, 8 * H)
+    reverse = pattern_of(transit, 8 * H + 20 * 60, 1)
+
+    # without pairs, no column and reverse_lines is not called
+    called = []
+    reverse_lines = transit.reverse_lines
+    transit.reverse_lines = lambda *args, **kwargs: called.append(1)
+    assert "reverse_line_gid" not in transit.route_statistics().columns
+    assert called == []
+    transit.reverse_lines = reverse_lines
+
+    for stats in (
+        transit.route_statistics(pairs=transit.reverse_lines()),
+        # pairs stored in lines by add_reverse_lines
+        (transit.add_reverse_lines(), transit.route_statistics())[1],
+    ):
+        # one row per pattern and day, each keeping its direction
+        assert len(stats) == 4 * 7
+        assert list(stats.columns[:3]) == [
+            "route_gid",
+            "direction_id",
+            "reverse_line_gid",
+        ]
+        gids = stats.index.to_numpy("uint64")
+        values = stats["reverse_line_gid"]
+        assert set(values[gids == forward]) == {reverse}
+        assert set(values[gids == reverse]) == {forward}
+        assert values[(gids != forward) & (gids != reverse)].isna().all()
+        assert set(stats.loc[gids == forward, "direction_id"]) == {0}
+        assert set(stats.loc[gids == reverse, "direction_id"]) == {1}
+        assert stats["direction_id"].notna().all()
 
 
 def test_reverse_lines_prefers_the_same_number_of_stops(tmp_path):

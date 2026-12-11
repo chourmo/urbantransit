@@ -369,6 +369,11 @@ class Transit:
         - length: length of the pattern in metres (in a UTM projection if the
           lines CRS is geographic)
         - name, agency_name, route_type, geometry: the pattern as a line
+        - reverse_line_gid: the line_gid of the reverse pattern of the pair
+          (in either direction), NA for a pattern without a pair. Only with
+          pairs: ``pairs`` if given, else the reverse_line_gid column of
+          lines stored by add_reverse_lines; without either, the column is
+          left out (reverse_lines is not called).
 
         With ``merge_directions``, the two patterns of each pair of reverse
         patterns (``pairs``; by default the reverse_line_gid column of lines
@@ -435,8 +440,11 @@ class Transit:
             if pairs is None:
                 pairs = self.reverse_lines()
             stats = _merge_directions(stats, pairs)
-        elif pairs is not None:
-            raise ValueError("pairs is only used with merge_directions=True")
+        else:
+            if pairs is None:
+                pairs = self._stored_reverse_lines()
+            if pairs is not None:
+                stats["reverse_line_gid"] = _reverse_gids(stats.index, pairs)
 
         amplitude = ((stats["max"] - stats["min"]) / 60).round()
         stats.insert(stats.columns.get_loc("nb") + 1, "amplitude", amplitude)
@@ -456,7 +464,7 @@ class Transit:
             paired = stats["reverse_line_gid"].notna().to_numpy()
             stats.loc[paired, "direction_id"] = pd.NA
         columns = ["route_gid", "direction_id"]
-        if merge_directions:
+        if "reverse_line_gid" in stats.columns:
             columns.append("reverse_line_gid")
         columns += [c for c in stats.columns if c not in columns]
         stats = stats[columns]
@@ -487,23 +495,9 @@ class Transit:
             self.lines.data = data
         pairs = self.reverse_lines(max_distance, max_stop_difference, min_trips_ratio)
 
-        forward = pairs["line_gid"].to_numpy("uint64")
-        backward = pairs["reverse_line_gid"].to_numpy("uint64")
-        gids = data["line_gid"].to_numpy("uint64")
-        reverse = np.zeros(len(gids), dtype="uint64")
-        found = np.zeros(len(gids), dtype=bool)
-        for source, target in ((forward, backward), (backward, forward)):
-            position = pd.Index(source).get_indexer(gids)
-            hit = position >= 0
-            reverse[hit] = target[position[hit]]
-            found |= hit
-
         self.lines.data = data.assign(
             reverse_line_gid=pd.Series(
-                pd.array(
-                    pa.array(reverse, mask=~found), dtype=pd.ArrowDtype(pa.uint64())
-                ),
-                index=data.index,
+                _reverse_gids(data["line_gid"], pairs), index=data.index
             )
         )
         return pairs
@@ -743,6 +737,22 @@ def _service_day(times: np.ndarray, cutoff: int) -> tuple[pd.Series, np.ndarray]
     service = (times - cutoff) % (7 * DAY)
     days = pd.Series(np.asarray(WEEKDAYS)[service // DAY], dtype="string[pyarrow]")
     return days, service % DAY
+
+
+def _reverse_gids(gids, pairs: pd.DataFrame) -> pd.api.extensions.ExtensionArray:
+    """line_gid of the reverse pattern of each gid in ``pairs`` (line_gid,
+    reverse_line_gid), in either direction; NA for a gid without a pair."""
+    forward = pairs["line_gid"].to_numpy("uint64")
+    backward = pairs["reverse_line_gid"].to_numpy("uint64")
+    gids = np.asarray(gids, dtype="uint64")
+    reverse = np.zeros(len(gids), dtype="uint64")
+    found = np.zeros(len(gids), dtype=bool)
+    for source, target in ((forward, backward), (backward, forward)):
+        position = pd.Index(source).get_indexer(gids)
+        hit = position >= 0
+        reverse[hit] = target[position[hit]]
+        found |= hit
+    return pd.array(pa.array(reverse, mask=~found), dtype=pd.ArrowDtype(pa.uint64()))
 
 
 def _merge_directions(stats: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFrame:
