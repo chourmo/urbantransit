@@ -59,3 +59,17 @@ def test_id_array_refuses_floats(values):
 def test_id_array_refuses_missing_ids():
     with pytest.raises(ValueError, match="missing"):
         id_array(pd.Series([BIG[0], None], dtype="uint64[pyarrow]"))
+
+
+def test_hash_ids_are_below_2_63():
+    from urbantransit.utils.ids import MAX_ID, hash_ids, hash_to_id
+
+    df = pd.DataFrame({"a": [str(i) for i in range(2000)], "b": "x"})
+    gids = hash_ids(df, ["a", "b"])
+    assert gids.dtype == "uint64[pyarrow]"
+    assert gids.index.equals(df.index)
+    values = gids.to_numpy("uint64")
+    assert values.max() <= MAX_ID
+    assert len(np.unique(values)) == len(df)
+    # a hash below 2**63 is unchanged, the highest bit is cleared otherwise
+    assert hash_to_id([5, 2**63 + 5]).tolist() == [5, 5]
