@@ -9,6 +9,7 @@ import shapely
 from pyproj import CRS
 
 from ..constants import WALK_SPEED
+from ..utils.crs import check_crs_bounds, working_crs
 from ..utils.logging import transitlog
 from ..utils.time import WEEKDAYS, DayTime, seconds_to_text
 from .agencies import Agencies
@@ -26,10 +27,12 @@ class Transit:
     A Transit object groups the core transit structures needed for spatial and
     temporal analysis: agencies, stops, lines, and optionally transfers.
 
+    Geometries are kept in the CRS of the data (EPSG:4326 for converted
+    feeds); distances (transfers, graph searches, clusters, lengths) are
+    computed in the projected ``crs`` attribute.
+
     Parameters
     ----------
-    crs : str
-        Coordinate reference system used by the geometries.
     lines : Lines
         Parsed line data and metadata.
     stops : Stops
@@ -38,6 +41,11 @@ class Transit:
         Agency and route metadata.
     transfers : Transfers | None, default=None
         Optional transfer metadata derived from networks or from parquet files.
+    crs : str | int | pyproj.CRS | None, default=None
+        Projected CRS of calculations, in metres (as EPSG:2154). None: the CRS
+        of the transfers, else the CRS of the data if projected, else a UTM
+        CRS estimated from the stops, with a warning. A warning is also
+        raised if some stops are outside the area of use of the CRS.
 
     Notes
     -----
@@ -51,6 +59,7 @@ class Transit:
         stops: Stops,
         agencies: Agencies,
         transfers: Transfers | None = None,
+        crs=None,
     ):
         self.lines = lines
         self.stops = stops
@@ -60,23 +69,27 @@ class Transit:
         self.year = self.lines.year
         self.week = self.lines.week
 
-        # compare crs and add to attributes
+        # data CRS: lines and stops must match
         line_crs = self.lines.data.crs
         stop_crs = self.stops.data.crs
-
-        if transfers is not None:
-            transfer_crs = self.transfers.crs
-            if CRS.from_user_input(line_crs) != CRS.from_user_input(transfer_crs):
-                raise ValueError(
-                    f"CRS mismatch: lines CRS is '{line_crs}' but transfers CRS "
-                    f"is '{transfer_crs}'"
-                )
-
         if line_crs != stop_crs:
             raise ValueError(
                 f"CRS mismatch: lines CRS is '{line_crs}' but stops CRS is '{stop_crs}'"
             )
-        self.crs = line_crs
+
+        # CRS of calculations: transfers were computed in theirs
+        if transfers is not None:
+            transfer_crs = CRS.from_user_input(self.transfers.crs)
+            if crs is None:
+                crs = transfer_crs
+            elif CRS.from_user_input(crs) != transfer_crs:
+                raise ValueError(
+                    f"CRS mismatch: crs is '{crs}' but transfers CRS is "
+                    f"'{self.transfers.crs}'"
+                )
+        stops = self.stops.data.geometry
+        self.crs = working_crs(crs, line_crs, stops)
+        check_crs_bounds(stops, self.crs, stacklevel=3)
 
         self._sync_agencies_to_lines()
         self._sync_stops_to_lines()
@@ -87,11 +100,14 @@ class Transit:
         path: str | Path,
         year: int | None = None,
         week: int | None = None,
+        crs=None,
     ) -> "Transit":
+        """Load a Transit; ``crs`` is the projected CRS of calculations (see
+        Transit)."""
         lines = Lines.from_dataset(path, year=year, week=week)
         stops = Stops.from_dataset(path, year=year, week=week)
         agencies = Agencies.from_dataset(path, year=year, week=week)
-        return cls(lines, stops, agencies)
+        return cls(lines, stops, agencies, crs=crs)
 
     @classmethod
     def from_directory(
@@ -99,7 +115,10 @@ class Transit:
         path: str | Path,
         year: int | None = None,
         week: int | None = None,
+        crs=None,
     ) -> "Transit":
+        """Load a Transit; ``crs`` is the projected CRS of calculations (see
+        Transit)."""
         lines = Lines.from_parquet(path, year=year, week=week)
         stops = Stops.from_parquet(path, year=year, week=week)
         agencies = Agencies.from_parquet(path, year=year, week=week)
@@ -108,7 +127,7 @@ class Transit:
             transfers = Transfers.from_parquet(path)
         else:
             transfers = None
-        return cls(lines, stops, agencies, transfers)
+        return cls(lines, stops, agencies, transfers, crs=crs)
 
     def to_parquet(self, save_path: str | Path):
         """Save to Parquet"""
@@ -366,8 +385,7 @@ class Transit:
         - duration_mean, duration_min, duration_max: minutes from the
           departure at the first stop to the arrival at the last stop
         - nb_stops: number of stops of the pattern
-        - length: length of the pattern in metres (in a UTM projection if the
-          lines CRS is geographic)
+        - length: length of the pattern in metres, in the crs of the Transit
         - name, agency_name, route_type, geometry: the pattern as a line
         - reverse_line_gid: the line_gid of the reverse pattern of the pair
           (in either direction), NA for a pattern without a pair. Only with
@@ -422,9 +440,7 @@ class Transit:
         codes, uniques = pd.factorize(arcs["line_gid"])
         pattern = pd.DataFrame(index=pd.Index(uniques, name="line_gid"))
         pattern["nb_stops"] = arcs.groupby("line_gid").size().reindex(uniques) + 1
-        metric = arcs.geometry
-        if metric.crs is not None and metric.crs.is_geographic:
-            metric = metric.to_crs(metric.estimate_utm_crs())
+        metric = arcs.geometry.to_crs(self.crs)
         pattern["length"] = metric.length.groupby(arcs["line_gid"]).sum()
         pattern["geometry"] = shapely.line_merge(
             shapely.multilinestrings(arcs.geometry.to_numpy(), indices=codes)
@@ -562,9 +578,7 @@ class Transit:
         columns = ["line_gid", "stop_sequence", "stop_gid"]
         points = self.lines.line_stops()[columns]
         points = points.sort_values(["line_gid", "stop_sequence"])
-        stops = self.stops.data.geometry
-        if stops.crs is not None and stops.crs.is_geographic:
-            stops = stops.to_crs(stops.estimate_utm_crs())
+        stops = self.stops.data.geometry.to_crs(self.crs)
         xy = stops.get_coordinates().reindex(points["stop_gid"].to_numpy())
         xy = xy.to_numpy()
         rows = points.groupby("line_gid", sort=False).indices

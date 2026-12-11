@@ -11,6 +11,7 @@ from geometryhelpers import (
     group_boundingbox,
 )
 
+from urbantransit.utils.crs import check_crs_bounds
 from urbantransit.utils.ids import (
     hash_ids,
     intersect_ids,
@@ -41,6 +42,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         shapes between stops (for instance EPSG:2154 in France). The tables
         are saved in EPSG:4326 whatever this CRS. A geographic CRS (as
         EPSG:4326) is refused: distances in degrees cut the shapes wrongly.
+        A warning is raised if some stops are outside its area of use.
     week : int
         Week identifier associated with the feed.
     year : int
@@ -119,6 +121,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
 
         self.routes = self.parse_routes(parser)
         self.stops, self.stations = self.parse_stops(parser)
+        check_crs_bounds(self.stops.geometry, crs, name=f"{self.name} stops")
         self.lines = self.parse_lines(parser)
 
         if raw:

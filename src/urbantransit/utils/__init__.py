@@ -2,6 +2,7 @@
 
 __all__ = [
     "WEEKDAYS",
+    "check_crs_bounds",
     "DayTime",
     "day_from_seconds",
     "filter_ids",
@@ -12,8 +13,10 @@ __all__ = [
     "random_ids",
     "renumber_ids",
     "seconds_to_text",
+    "working_crs",
 ]
 
+from .crs import check_crs_bounds, working_crs
 from .ids import (
     filter_ids,
     hash_ids,

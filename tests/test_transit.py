@@ -23,7 +23,7 @@ def transit_dir(feed_dir, tmp_path):
 
 def projected(path) -> Transit:
     """Transit with lines and stops in a metric CRS, for distances."""
-    transit = Transit.from_directory(path)
+    transit = Transit.from_directory(path, crs=2154)
     transit.lines.data = transit.lines.data.to_crs(2154)
     transit.stops.data = transit.stops.data.to_crs(2154)
     transit.crs = transit.lines.data.crs
@@ -31,18 +31,18 @@ def projected(path) -> Transit:
 
 
 def test_filter_box_keeps_routes_crossing_the_window(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     # small window around S3 / B2, inside both route bounding boxes
     transit.filter_box((5.3795, 5.3805, 43.2995, 43.3005))
     assert sorted(transit.agencies.routes()["name"]) == ["A", "B"]
     # window far away: nothing left
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     transit.filter_box((6.0, 6.1, 44.0, 44.1))
     assert len(transit.lines.data) == 0
 
 
 def test_filter_time(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     transit.filter_time(DayTime("monday", 8, 20), DayTime("monday", 8, 50))
     departures = np.concatenate(
         [np.asarray(d) for d in transit.lines.data["departure"]]
@@ -150,13 +150,13 @@ def test_shortest_path_to_an_unreachable_place(transit_dir):
 
 # ------------------------------------------------------------ stop numbering
 def test_arcs_are_numbered_by_from_stop(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     for _, seq in transit.lines.data.groupby("line_gid")["stop_sequence"]:
         assert sorted(seq.tolist()) == list(range(len(seq)))
 
 
 def test_line_stops_include_every_stop(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     stops = transit.lines.line_stops().merge(
         transit.stops.data[["stop_name"]],
         left_on="stop_gid",
@@ -170,7 +170,7 @@ def test_line_stops_include_every_stop(transit_dir):
 
 
 def test_line_stops_last_stop(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     names = transit.stops.data["stop_name"]
     stops = transit.lines.line_stops(stop_names=names)
     assert (stops["stop_gid"].map(names) == stops["stop_name"]).all()
@@ -243,7 +243,7 @@ def test_transfer_to_second_to_last_stop(tmp_path):
 def test_old_lines_numbering_is_upgraded(transit_dir):
     from urbantransit.transit.lines import upgrade_sequence
 
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     data = transit.lines.data
     old = data.copy()
     last = (
@@ -720,7 +720,7 @@ D = 24 * H
 
 def statistics_of(transit_dir, times, cutoff_hour=None):
     """stop_statistics of one stop served by one route at the given times."""
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     ls = transit.lines.line_stops()
     row = ls.iloc[[0]][["stop_gid", "route_gid", "direction_id"]].copy()
     row["time"] = [times]
@@ -760,7 +760,7 @@ def test_stop_statistics_wraps_the_end_of_the_week(transit_dir):
 
 
 def test_stop_statistics_counts_every_passage(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     passages = transit.lines.line_stops()["time"].map(len).sum()
     for cutoff in (None, 0, 4, 23):
         stats = transit.stop_statistics(cutoff_hour=cutoff)
@@ -775,7 +775,9 @@ def test_stop_statistics_counts_every_passage(transit_dir):
 )
 def test_stop_statistics_rejects_a_wrong_cutoff(transit_dir, cutoff, error):
     with pytest.raises(error):
-        Transit.from_directory(transit_dir).stop_statistics(cutoff_hour=cutoff)
+        Transit.from_directory(transit_dir, crs=2154).stop_statistics(
+            cutoff_hour=cutoff
+        )
 
 
 # ----------------------------------------------------------------------
@@ -791,7 +793,7 @@ def route_rows(stats, name, day="monday"):
 
 
 def test_route_statistics_per_pattern_and_day(transit_dir):
-    stats = Transit.from_directory(transit_dir).route_statistics()
+    stats = Transit.from_directory(transit_dir, crs=2154).route_statistics()
     # 3 patterns (TA1 + TA3, TA2, B) every day
     assert len(stats) == 3 * 7
     assert stats.index.nunique() == 3
@@ -808,8 +810,8 @@ def test_route_statistics_per_pattern_and_day(transit_dir):
 
 
 def test_route_statistics_geometry_and_length(transit_dir):
-    stats = Transit.from_directory(transit_dir).route_statistics()
-    assert stats.crs == Transit.from_directory(transit_dir).lines.data.crs
+    stats = Transit.from_directory(transit_dir, crs=2154).route_statistics()
+    assert stats.crs == Transit.from_directory(transit_dir, crs=2154).lines.data.crs
     assert (stats.geom_type == "LineString").all()
     # S1 to S4: 0.015 degree of longitude at 43.3 degrees north, about 1.2 km
     a = route_rows(stats, "A").iloc[0]
@@ -831,7 +833,7 @@ def test_route_statistics_after_midnight(tmp_path):
     GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
         tmp_path / "pq"
     )
-    transit = Transit.from_directory(tmp_path / "pq")
+    transit = Transit.from_directory(tmp_path / "pq", crs=2154)
 
     # calendar days: Monday has the night trip of Sunday, then TA1
     a = route_rows(transit.route_statistics(), "A").iloc[0]
@@ -844,7 +846,7 @@ def test_route_statistics_after_midnight(tmp_path):
 
 
 def test_route_statistics_counts_every_trip(transit_dir):
-    transit = Transit.from_directory(transit_dir)
+    transit = Transit.from_directory(transit_dir, crs=2154)
     trips = 5 * 7
     for cutoff in (None, 4, 23):
         assert transit.route_statistics(cutoff_hour=cutoff)["nb"].sum() == trips
@@ -878,7 +880,7 @@ def reverse_transit(tmp_path, reverse_trips=REVERSE_TRIPS) -> Transit:
     GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
         tmp_path / "pq"
     )
-    return Transit.from_directory(tmp_path / "pq")
+    return Transit.from_directory(tmp_path / "pq", crs=2154)
 
 
 def pattern_of(transit, trip_departure, direction=0):
@@ -1004,7 +1006,7 @@ def test_reverse_lines_prefers_the_same_number_of_stops(tmp_path):
     GTFStoParquet(feed, crs="EPSG:2154", year=YEAR, week=WEEK).to_parquet(
         tmp_path / "pq"
     )
-    transit = Transit.from_directory(tmp_path / "pq")
+    transit = Transit.from_directory(tmp_path / "pq", crs=2154)
     forward = pattern_of(transit, 8 * H)
     same_stops = pattern_of(transit, 8 * H + 20 * 60, 1)
     assert pattern_of(transit, 7 * H + 20 * 60, 1) != same_stops
@@ -1043,7 +1045,7 @@ def test_add_reverse_lines_is_stored_and_saved(tmp_path):
     # saved and read back, then used by route_statistics
     (tmp_path / "saved").mkdir()
     transit.to_parquet(tmp_path / "saved")
-    loaded = Transit.from_directory(tmp_path / "saved")
+    loaded = Transit.from_directory(tmp_path / "saved", crs=2154)
     loaded_gids = loaded.lines.data["line_gid"].to_numpy("uint64")
     assert set(loaded.lines.data["reverse_line_gid"][loaded_gids == forward]) == {
         reverse
