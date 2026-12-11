@@ -45,7 +45,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
             {"_first": first_row.to_numpy(), "_seq": df["stop_sequence"].to_numpy()}
         )
         order = order.sort_values(["_first", "_seq"], kind="stable").index
-        if not (order == range(len(df))).all():
+        if not np.array_equal(order.to_numpy(), np.arange(len(df))):
             transitlog.info(
                 f"{self.base_name} : Sort stop_times by trip and stop_sequence"
             )
