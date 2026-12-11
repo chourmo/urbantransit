@@ -14,14 +14,14 @@ requires-python = ">= 3.11"
 # editable PyPI install of this package fail, as they are not on PyPI.
 # Install urbantransit as a conda package (pixi) to get them.
 dependencies = [
-    "pandas>=3.0.5,<4",
-    "geopandas>=1.2.0,<2",
-    "pyarrow>=26.0.0,<27",
-    "scikit-learn>=1.9.0,<2",
+    "pandas>=3.1.2,<4",
+    "geopandas",
+    "pyarrow>=26.0.1,<27",
+    "scikit-learn",
     "numpy",
-    "scipy",
-    "shapely",
-    "pyproj",
+    "scipy>=1.18.1,<2",
+    "shapely>=2.2.0,<3",
+    "pyproj>=3.8.0,<4",
 ]
 
 [project.scripts]
@@ -36,16 +36,16 @@ preview = ["pixi-build"]
 urbantransit = { path = ".", editable = true }
 
 [tool.pixi.dependencies]
-pandas = ">=3.0.5,<4"
-geopandas = ">=1.2.0,<2"
-pyarrow = ">=26.0.0,<27"
-scikit-learn = ">=1.9.0,<2"
-numpy = "*"
-scipy = "*"
-shapely = "*"
-pyproj = "*"
+pandas = ">=3.1.2,<4"
+geopandas = ">=1.2.1,<2"
+pyarrow = ">=26.0.1,<27"
+scikit-learn = ">=1.10.0,<2"
+numpy = ">=2.5.5,<3"
+scipy = ">=1.18.1,<2"
+shapely = ">=2.2.0,<3"
+pyproj = ">=3.8.0,<4"
 listandstruct = ">=0.6.1,<0.7"
-geometryhelpers = ">=0.4.3,<0.5"
+geometryhelpers = ">=0.4.7,<0.5"
 urbandata-fr = ">=0.2.0,<0.3"
 pytest = ">=9.2.0,<10"
 
@@ -85,8 +85,8 @@ test = "pytest"
 test-network = "pytest -m network"
 
 [tool.pixi.feature.dev.dependencies]
-marimo = "*"
-ruff = ">=0.17.6,<0.18"
+marimo = ">=0.26.1,<0.27"
+ruff = ">=0.17.7,<0.18"
 
 [tool.pixi.feature.dev.tasks]
 notebook = { cmd = "marimo edit notebooks/shortest_paths.py", cwd = "." }
