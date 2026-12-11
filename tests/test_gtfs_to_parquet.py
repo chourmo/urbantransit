@@ -75,7 +75,7 @@ def test_parquet_roundtrip(feed, tmp_path):
     from urbantransit import Transit
 
     feed.to_parquet(tmp_path)
-    transit = Transit.from_directory(tmp_path)
+    transit = Transit.from_directory(tmp_path, crs=2154)
     assert (transit.year, transit.week) == (YEAR, WEEK)
     assert len(transit.lines.data) == len(feed.lines)
 

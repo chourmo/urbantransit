@@ -53,6 +53,24 @@ convertis avec la même graine donnent les mêmes identifiants.
 pixi run parse -- ./data/gtfs ./data/parquet --crs EPSG:2154 --year 2026 --week 10 --seed 42
 ```
 
+Les fichiers Parquet sont toujours enregistrés en EPSG:4326. Le CRS donné à
+la conversion (`--crs`, projeté et en mètres) sert seulement à découper les
+tracés entre les arrêts. Pour les calculs de distances (correspondances,
+recherches d'itinéraires, clusters, longueurs), donner le CRS projeté au
+chargement :
+
+```python
+from urbantransit import Transit
+
+transit = Transit.from_dataset("./data/parquet", year=2026, week=10, crs="EPSG:2154")
+```
+
+Les géométries restent en EPSG:4326 et les distances sont calculées dans ce
+CRS (`transit.crs`). Sans `crs`, le CRS des correspondances enregistrées est
+utilisé, sinon un CRS UTM estimé à partir des arrêts, avec un avertissement.
+Un avertissement signale aussi, à la conversion et au chargement, les arrêts
+situés hors de la zone de validité du CRS.
+
 Nettoyer les flux GTFS d'un dossier :
 
 ```bash
