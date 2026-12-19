@@ -1,6 +1,9 @@
 {
-    "python.defaultInterpreterPath": "${workspaceFolder}/.pixi/envs/default/bin/python",
+    "python.defaultInterpreterPath": "${workspaceFolder}/.pixi/envs/dev/bin/python",
     "python.analysis.diagnosticSeverityOverrides": {
         "reportMissingModuleSource": "none"
-    }
+    },
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/tests"
+    ]
 }
