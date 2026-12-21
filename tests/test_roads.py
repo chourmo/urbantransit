@@ -57,7 +57,7 @@ def reference(road_graph, xy, times, max_travel, cap=None):
     best = {}
     for (_, row), t in zip(snapped.iterrows(), times, strict=True):
         start = int(row["node"])
-        road = graph.isochrones(pd.Series([0.0], index=[start]))
+        road = graph.isochrones([start])
         for (_, node), d in road.items():
             egress = row["distance"] / SNAP + d
             total = t + egress
