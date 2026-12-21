@@ -2,13 +2,14 @@
 name = "urbantransit"
 description = "Transform and analyse gtfs in a parquet format"
 license = "MIT"
-version = "0.18.0"
+version = "0.19.0"
 readme = "README.md"
 authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
 # Keep in sync with [tool.pixi.dependencies] and
 # [tool.pixi.package.run-dependencies]. listandstruct (>=0.6.1,<0.7),
-# geometryhelpers (>=0.4.3,<0.5) and urbandata-fr (>=0.2.0,<0.3) are also
+# geometryhelpers (>=0.4.9,<0.5), pandasgraph (>=0.10.0,<0.11) and
+# urbandata-fr (>=0.2.0,<0.3) are also
 # required, but only published on the
 # https://prefix.dev/urbandev conda channel: listing them here would make the
 # editable PyPI install of this package fail, as they are not on PyPI.
@@ -45,13 +46,14 @@ scipy = ">=1.18.1,<2"
 shapely = ">=2.2.0,<3"
 pyproj = ">=3.8.0,<4"
 listandstruct = ">=0.6.1,<0.7"
-geometryhelpers = ">=0.4.7,<0.5"
+geometryhelpers = ">=0.4.9,<0.5"
+pandasgraph = ">=0.10.0,<0.11"
 urbandata-fr = ">=0.2.0,<0.3"
 pytest = ">=9.2.0,<10"
 
 [tool.pixi.package] 
 name = "urbantransit"
-version = "0.18.0"
+version = "0.19.0"
 
 [tool.pixi.package.build] 
 backend = { name = "pixi-build-python", version = "0.*" }
@@ -73,7 +75,8 @@ scipy = "*"
 shapely = "*"
 pyproj = "*"
 listandstruct = ">=0.6.1,<0.7"
-geometryhelpers = ">=0.4.3,<0.5"
+geometryhelpers = ">=0.4.9,<0.5"
+pandasgraph = ">=0.10.0,<0.11"
 urbandata-fr = ">=0.2.0,<0.3"
 
 [tool.pixi.tasks]
