@@ -237,7 +237,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
@@ -439,7 +439,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
@@ -634,9 +634,14 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
+      - pypi: https://files.pythonhosted.org/packages/14/7d/351c43d812b94197fe279dc3e0defc6886e4be5a144fc191b8635b0fd839/shapely-2.2.0-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/17/6c/a776888ce618bee54fbde26172f0f46ac1da70d27b63861797fe78e1904b/scipy-1.18.1-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/1e/9d/9d188a08ff86dc26a9c37b998d1d2257f2b25710f0e0e116e920a19d9b84/pandas-3.1.2-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/3b/c7/6094fa2c0b5602d81b1177ac7f5b2de8a386862d08e57a75931da774f3e0/pyarrow-26.0.1-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/de/f3/93daa94374eae77a188558cb20b159645eae4fb812fcadd066fc4935d018/pyproj-3.8.0-cp315-cp315-win_amd64.whl
   dev:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -888,7 +893,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
@@ -1120,7 +1125,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
@@ -1345,9 +1350,14 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
+      - pypi: https://files.pythonhosted.org/packages/14/7d/351c43d812b94197fe279dc3e0defc6886e4be5a144fc191b8635b0fd839/shapely-2.2.0-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/17/6c/a776888ce618bee54fbde26172f0f46ac1da70d27b63861797fe78e1904b/scipy-1.18.1-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/1e/9d/9d188a08ff86dc26a9c37b998d1d2257f2b25710f0e0e116e920a19d9b84/pandas-3.1.2-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/3b/c7/6094fa2c0b5602d81b1177ac7f5b2de8a386862d08e57a75931da774f3e0/pyarrow-26.0.1-cp315-cp315-win_amd64.whl
+      - pypi: https://files.pythonhosted.org/packages/de/f3/93daa94374eae77a188558cb20b159645eae4fb812fcadd066fc4935d018/pyproj-3.8.0-cp315-cp315-win_amd64.whl
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
@@ -2020,7 +2030,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/kiwisolver?source=hash-mapping
+  - pkg:pypi/kiwisolver?source=compressed-mapping
   run_exports: {}
   size: 75636
   timestamp: 1796311537878
@@ -3730,7 +3740,7 @@ packages:
   - tk >=8.6.13,<8.7.0a0
   license: HPND
   purls:
-  - pkg:pypi/pillow?source=hash-mapping
+  - pkg:pypi/pillow?source=compressed-mapping
   run_exports: {}
   size: 1115786
   timestamp: 1794884445940
@@ -3959,7 +3969,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/pyzmq?source=hash-mapping
+  - pkg:pypi/pyzmq?source=compressed-mapping
   run_exports: {}
   size: 216608
   timestamp: 1789103748576
@@ -4015,7 +4025,8 @@ packages:
   constrains:
   - __glibc >=2.17
   license: MIT
-  purls: []
+  purls:
+  - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
   size: 9000181
   timestamp: 1796963124308
@@ -4053,7 +4064,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/scikit-learn?source=hash-mapping
+  - pkg:pypi/scikit-learn?source=compressed-mapping
   run_exports: {}
   size: 10657414
   timestamp: 1796886301078
@@ -4430,7 +4441,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/anyio?source=hash-mapping
+  - pkg:pypi/anyio?source=compressed-mapping
   run_exports: {}
   size: 175600
   timestamp: 1788612816954
@@ -7344,7 +7355,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/msgspec?source=hash-mapping
+  - pkg:pypi/msgspec?source=compressed-mapping
   run_exports: {}
   size: 216010
   timestamp: 1795985258889
@@ -7766,7 +7777,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/pyzmq?source=hash-mapping
+  - pkg:pypi/pyzmq?source=compressed-mapping
   run_exports: {}
   size: 200863
   timestamp: 1789104047903
@@ -7819,7 +7830,8 @@ packages:
   constrains:
   - __osx >=11.0
   license: MIT
-  purls: []
+  purls:
+  - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
   size: 8237261
   timestamp: 1796963132102
@@ -8554,7 +8566,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/contourpy?source=hash-mapping
+  - pkg:pypi/contourpy?source=compressed-mapping
   run_exports: {}
   size: 251465
   timestamp: 1796289307784
@@ -8683,7 +8695,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/kiwisolver?source=hash-mapping
+  - pkg:pypi/kiwisolver?source=compressed-mapping
   run_exports: {}
   size: 73136
   timestamp: 1796311538890
@@ -9877,8 +9889,7 @@ packages:
   - python_abi 3.15.* *_cp315
   license: MIT
   license_family: MIT
-  purls:
-  - pkg:pypi/loro?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 3026994
   timestamp: 1794828612845
@@ -9925,8 +9936,7 @@ packages:
   - jinja2 >=3.0.0
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/markupsafe?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 30453
   timestamp: 1794823805524
@@ -9956,8 +9966,7 @@ packages:
   - vc14_runtime >=14.44.35211
   license: PSF-2.0
   license_family: PSF
-  purls:
-  - pkg:pypi/matplotlib?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 8708146
   timestamp: 1796824578777
@@ -10006,7 +10015,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/msgspec?source=hash-mapping
+  - pkg:pypi/msgspec?source=compressed-mapping
   run_exports: {}
   size: 216454
   timestamp: 1795985338681
@@ -10053,7 +10062,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/numpy?source=hash-mapping
+  - pkg:pypi/numpy?source=compressed-mapping
   run_exports:
     weak:
     - numpy >=1.25,<3
@@ -10167,8 +10176,7 @@ packages:
   - zstandard >=0.23.0
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/pandas?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 15878033
   timestamp: 1796487930192
@@ -10209,7 +10217,7 @@ packages:
   - tk >=8.6.13,<8.7.0a0
   license: HPND
   purls:
-  - pkg:pypi/pillow?source=hash-mapping
+  - pkg:pypi/pillow?source=compressed-mapping
   run_exports: {}
   size: 1000755
   timestamp: 1794884434835
@@ -10280,8 +10288,7 @@ packages:
   - python_abi 3.15.* *_cp315
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/psutil?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 248607
   timestamp: 1794808641782
@@ -10321,8 +10328,7 @@ packages:
   - numpy >=2.0,<3
   license: Apache-2.0
   license_family: APACHE
-  purls:
-  - pkg:pypi/pyarrow?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 3770678
   timestamp: 1793868366462
@@ -10340,8 +10346,7 @@ packages:
   - vc14_runtime >=14.44.35208
   license: MIT
   license_family: MIT
-  purls:
-  - pkg:pypi/pyogrio?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 954112
   timestamp: 1791384707749
@@ -10359,8 +10364,7 @@ packages:
   - python_abi 3.15.* *_cp315
   license: MIT
   license_family: MIT
-  purls:
-  - pkg:pypi/pyproj?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 924428
   timestamp: 1793359584256
@@ -10407,8 +10411,7 @@ packages:
   - yaml >=0.2.5,<0.3.0a0
   license: MIT
   license_family: MIT
-  purls:
-  - pkg:pypi/pyyaml?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 197942
   timestamp: 1795255202320
@@ -10489,7 +10492,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/scikit-learn?source=hash-mapping
+  - pkg:pypi/scikit-learn?source=compressed-mapping
   run_exports: {}
   size: 9709320
   timestamp: 1796886364432
@@ -10510,8 +10513,7 @@ packages:
   - libblas >=3.9.0,<4.0a0
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/scipy?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 15794291
   timestamp: 1796435917899
@@ -10529,8 +10531,7 @@ packages:
   - python_abi 3.15.* *_cp315
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/shapely?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 687550
   timestamp: 1796753208941
@@ -10712,8 +10713,7 @@ packages:
   - python_abi 3.15.* *_cp315
   license: BSD-3-Clause
   license_family: BSD
-  purls:
-  - pkg:pypi/websockets?source=hash-mapping
+  purls: []
   run_exports: {}
   size: 500712
   timestamp: 1796087494909
@@ -10843,9 +10843,9 @@ packages:
   run_exports: {}
   size: 13584
   timestamp: 1796401516378
-- conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.10.0-pyh4616a5c_0.conda
-  sha256: a6eb50235c9899287b25bc33c5cc324ca65b0f416a203196c0c46167f4f33544
-  md5: 6abd3be383277c36031d7f5404a31101
+- conda: https://prefix.dev/urbandev/noarch/pandasgraph-0.16.0-pyh4616a5c_0.conda
+  sha256: d5cdb887c245030f8613a3ac26990eba66b8d632dc8f120d694fe38d4a3d6c66
+  md5: d8a5d64e6a6ad290ff53e06e4ea946e8
   depends:
   - pandas >=3.0.3,<4
   - pyarrow >=24.0.0,<27
@@ -10856,10 +10856,11 @@ packages:
   constrains:
   - geopandas >=1.1.4,<2
   - shapely >=2.0.0,<3
+  - pandana >=0.8.1,<0.9
   license: MIT
   run_exports: {}
-  size: 25762
-  timestamp: 1797857093890
+  size: 39768
+  timestamp: 1797873504244
 - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
   sha256: 9d13d6fec05b274b448b37d13e55696f1c4100363f417d3424accc3b8e6993af
   md5: 3f61901a8e4403dcc4b5acab7d54b363
@@ -10882,3 +10883,122 @@ packages:
   - shapely>=2.2.0,<3
   - pyproj>=3.8.0,<4
   requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/14/7d/351c43d812b94197fe279dc3e0defc6886e4be5a144fc191b8635b0fd839/shapely-2.2.0-cp315-cp315-win_amd64.whl
+  name: shapely
+  version: 2.2.0
+  sha256: 96e5101ad2d73df869255bae4c55537f372d32066e2328c376e09841f0f66800
+  requires_dist:
+  - numpy>=1.26
+  requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/17/6c/a776888ce618bee54fbde26172f0f46ac1da70d27b63861797fe78e1904b/scipy-1.18.1-cp315-cp315-win_amd64.whl
+  name: scipy
+  version: 1.18.1
+  sha256: 92c14f5bdbfb6216315ce33e78080474082de8b3830122ba97809bfbe65f75c0
+  requires_dist:
+  - numpy>=2.0.0,<2.8
+  - pytest>=8.0.0 ; extra == 'test'
+  - pytest-cov ; extra == 'test'
+  - pytest-timeout ; extra == 'test'
+  - pytest-xdist ; extra == 'test'
+  - asv ; extra == 'test'
+  - mpmath ; extra == 'test'
+  - gmpy2 ; extra == 'test'
+  - threadpoolctl ; extra == 'test'
+  - scikit-umfpack ; extra == 'test'
+  - pooch ; extra == 'test'
+  - hypothesis>=6.30 ; extra == 'test'
+  - array-api-strict>=2.3.1 ; extra == 'test'
+  - cython ; extra == 'test'
+  - meson ; extra == 'test'
+  - ninja ; sys_platform != 'emscripten' and extra == 'test'
+  - scipy-doctest>=2.0.0 ; extra == 'test'
+  - sphinx>=5.0.0,<8.2.0 ; extra == 'doc'
+  - intersphinx-registry ; extra == 'doc'
+  - pydata-sphinx-theme>=0.15.2 ; extra == 'doc'
+  - sphinx-copybutton ; extra == 'doc'
+  - sphinx-design>=0.4.0 ; extra == 'doc'
+  - matplotlib>=3.5 ; extra == 'doc'
+  - numpydoc ; extra == 'doc'
+  - jupytext ; extra == 'doc'
+  - myst-nb>=1.2.0 ; extra == 'doc'
+  - pooch ; extra == 'doc'
+  - jupyterlite-sphinx>=0.19.1 ; extra == 'doc'
+  - jupyterlite-pyodide-kernel ; extra == 'doc'
+  - linkify-it-py ; extra == 'doc'
+  - tabulate ; extra == 'doc'
+  - click<8.3.0 ; extra == 'dev'
+  - spin ; extra == 'dev'
+  - mypy==1.19.1 ; extra == 'dev'
+  - pyrefly==0.63.0 ; extra == 'dev'
+  - typing-extensions ; extra == 'dev'
+  - types-psutil ; extra == 'dev'
+  - pycodestyle ; extra == 'dev'
+  - ruff>=0.12.0 ; extra == 'dev'
+  - cython-lint>=0.12.2 ; extra == 'dev'
+  requires_python: '>=3.12'
+- pypi: https://files.pythonhosted.org/packages/1e/9d/9d188a08ff86dc26a9c37b998d1d2257f2b25710f0e0e116e920a19d9b84/pandas-3.1.2-cp315-cp315-win_amd64.whl
+  name: pandas
+  version: 3.1.2
+  sha256: 74e4f775656f37b61a6823471de7be6b6691aeb6b3bea59e506fad9ca04f876b
+  requires_dist:
+  - numpy>=2.0.2 ; python_full_version < '3.14'
+  - numpy>=2.3.3 ; python_full_version >= '3.14'
+  - python-dateutil>=2.9.0
+  - tzdata ; sys_platform == 'win32'
+  - tzdata ; sys_platform == 'emscripten'
+  - pytest>=8.3.4 ; extra == 'test'
+  - pytest-xdist>=3.6.1 ; extra == 'test'
+  - pyarrow>=16.0.0 ; extra == 'pyarrow'
+  - bottleneck>=1.5.0 ; extra == 'performance'
+  - numba>=0.61.2 ; extra == 'performance'
+  - numexpr>=2.11.0,!=2.14.1 ; extra == 'performance'
+  - scipy>=1.16.1 ; extra == 'computation'
+  - xarray>=2025.7.1 ; extra == 'computation'
+  - fsspec>=2025.7.0 ; extra == 'fss'
+  - s3fs>=2025.7.0 ; extra == 'aws'
+  - gcsfs>=2025.7.0 ; extra == 'gcp'
+  - odfpy>=1.4.1 ; extra == 'excel'
+  - openpyxl>=3.1.5 ; extra == 'excel'
+  - python-calamine>=0.4.0 ; extra == 'excel'
+  - pyxlsb>=1.0.10 ; extra == 'excel'
+  - xlrd>=2.0.2 ; extra == 'excel'
+  - xlsxwriter>=3.2.5 ; extra == 'excel'
+  - pandas[pyarrow] ; extra == 'parquet'
+  - pandas[pyarrow] ; extra == 'feather'
+  - pyiceberg>=0.9.1 ; extra == 'iceberg'
+  - tables>=3.10.2 ; extra == 'hdf5'
+  - pyreadstat>=1.3.0 ; extra == 'spss'
+  - sqlalchemy>=2.0.42 ; extra == 'postgresql'
+  - psycopg2>=2.9.10 ; extra == 'postgresql'
+  - adbc-driver-postgresql>=1.7.0 ; extra == 'postgresql'
+  - sqlalchemy>=2.0.42 ; extra == 'mysql'
+  - pymysql>=1.1.1 ; extra == 'mysql'
+  - sqlalchemy>=2.0.42 ; extra == 'sql-other'
+  - adbc-driver-postgresql>=1.7.0 ; extra == 'sql-other'
+  - adbc-driver-sqlite>=1.7.0 ; extra == 'sql-other'
+  - beautifulsoup4>=4.13.4 ; extra == 'html'
+  - html5lib>=1.1 ; extra == 'html'
+  - lxml>=6.0.0 ; extra == 'html'
+  - lxml>=6.0.0 ; extra == 'xml'
+  - matplotlib>=3.10.5 ; extra == 'plot'
+  - jinja2>=3.1.6 ; extra == 'output-formatting'
+  - tabulate>=0.9.0 ; extra == 'output-formatting'
+  - pyqt5>=5.15.11 ; extra == 'clipboard'
+  - qtpy>=2.4.3 ; extra == 'clipboard'
+  - zstandard>=0.23.0 ; extra == 'compression'
+  - pytz>=2020.1 ; extra == 'timezone'
+  - pandas[aws,clipboard,compression,computation,excel,feather,fss,gcp,hdf5,html,iceberg,mysql,output-formatting,parquet,performance,plot,postgresql,pyarrow,spss,sql-other,test,timezone,xml] ; extra == 'all'
+  - fastparquet>=2024.11.0 ; extra == 'all'
+  requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/3b/c7/6094fa2c0b5602d81b1177ac7f5b2de8a386862d08e57a75931da774f3e0/pyarrow-26.0.1-cp315-cp315-win_amd64.whl
+  name: pyarrow
+  version: 26.0.1
+  sha256: 6cdad5f67a30bbcea54c3c2a27ea45bd5a170377bf45f80f4d7e3a726e8e3283
+  requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/de/f3/93daa94374eae77a188558cb20b159645eae4fb812fcadd066fc4935d018/pyproj-3.8.0-cp315-cp315-win_amd64.whl
+  name: pyproj
+  version: 3.8.0
+  sha256: d752eaaae639719abdb4d357008b4311c0931977f4ea0f019e79e4176ab243a7
+  requires_dist:
+  - certifi
+  requires_python: '>=3.12'

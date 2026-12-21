@@ -296,7 +296,7 @@ class RoadGraph:
         per origin: Series indexed by (origin, node)"""
         res = self.graph.reach_points(
             points,
-            times,
+            costs=times,
             limit=limit,
             max_snap=max_snap,
             snap_speed=snap_speed,
@@ -400,7 +400,7 @@ class EgressTable:
             )
         res = self.table.combine(
             labels,
-            np.asarray(times, dtype=float),
+            costs=np.asarray(times, dtype=float),
             limit=max_travel,
             cap=cap,
             group=np.asarray(origin, dtype=np.int64),
