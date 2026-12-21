@@ -3,7 +3,6 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from scipy.sparse.csgraph import dijkstra
 
 from urbantransit import EgressTable, RoadGraph
 
@@ -52,19 +51,19 @@ def reference(road_graph, xy, times, max_travel, cap=None):
     """Best time of each node from points left at times: one Dijkstra per
     point from its nearest node, the walk to the node included; within cap
     of walk and road if given."""
-    n = len(road_graph.node_ids)
-    best = np.full(n, np.inf)
-    distance, node = road_graph.tree.query(np.asarray(xy, dtype=float))
-    for d0, start, t in zip(distance / SNAP, node, times, strict=True):
-        road = dijkstra(road_graph.matrix, directed=True, indices=start)[:n]
-        egress = d0 + road
-        total = t + egress
-        ok = total <= max_travel
-        if cap is not None:
-            ok &= egress <= cap
-        best = np.where(ok, np.minimum(best, total), best)
-    found = np.flatnonzero(np.isfinite(best))
-    return pd.Series(best[found], index=road_graph.node_ids[found]).sort_index()
+    graph = road_graph.graph
+    points = gpd.GeoSeries(gpd.points_from_xy(*np.asarray(xy, dtype=float).T), crs=CRS)
+    snapped = graph.snap(points)
+    best = {}
+    for (_, row), t in zip(snapped.iterrows(), times, strict=True):
+        start = int(row["node"])
+        road = graph.isochrones(pd.Series([0.0], index=[start]))
+        for (_, node), d in road.items():
+            egress = row["distance"] / SNAP + d
+            total = t + egress
+            if total <= max_travel and (cap is None or egress <= cap):
+                best[node] = min(best.get(node, np.inf), total)
+    return pd.Series(best, dtype=float).sort_index()
 
 
 def test_road_graph_keeps_the_fastest_parallel_edge_and_drops_edges_without_time():
@@ -80,12 +79,22 @@ def test_road_graph_keeps_the_fastest_parallel_edge_and_drops_edges_without_time
         crs=CRS,
     )
     graph = RoadGraph(roads, [50.0, 20.0, np.nan, 5.0])
-    # the edge 2-3 has no time: node 3 only has a self loop, dropped
+    # the edge 2-3 has no time: node 3 is only reached by its self loop
     assert graph.node_ids.tolist() == [1, 2, 3]
-    assert graph.matrix[0, 1] == graph.matrix[1, 0] == 20.0
-    assert graph.matrix[1, 2] == 0
-    # one more row and column for the virtual source of a search
-    assert graph.matrix.shape == (4, 4)
+    result = graph.spread(
+        stops_frame([a], [0.0]), shapely.Point(a), 1000, from_start=False
+    )
+    assert as_series(result).to_dict() == {1: 0.0, 2: 20.0}
+    result = graph.spread(
+        stops_frame([b], [0.0]), shapely.Point(b), 1000, from_start=False
+    )
+    assert as_series(result).to_dict() == {1: 20.0, 2: 0.0}
+
+
+def test_road_graph_needs_a_projected_crs():
+    roads = grid(2).to_crs(4326)
+    with pytest.raises(ValueError, match="Geographic CRS"):
+        RoadGraph(roads, np.ones(len(roads)))
 
 
 def test_directed_edges_are_used_one_way():
@@ -251,3 +260,41 @@ def test_spread_many_is_spread_for_each_origin(cap):
 
     with pytest.raises(ValueError, match="not in origins"):
         graph.spread_many(reached, origins.iloc[:1], 900)
+
+
+@pytest.mark.parametrize("cap", [None, 400])
+def test_spread_many_with_exchanges_is_spread_for_each_origin(cap):
+    roads = grid()
+    graph = RoadGraph(roads, roads.length / SPEED)
+    rng = np.random.default_rng(2)
+    stop_xy = rng.uniform(0, 700, (9, 2))
+    exchanges = gpd.GeoSeries.from_xy(
+        [150, 450, 650], [150, 500, 100], crs=CRS, index=["P1", "P2", "P3"]
+    )
+    origins = gpd.GeoSeries.from_xy([100, 600], [100, 200], crs=CRS, index=["a", "b"])
+    parts = []
+    for label in origins.index:
+        ids = rng.choice(9, 5, replace=False)
+        part = stops_frame(stop_xy[ids], rng.uniform(0, 300, 5), ids=ids)
+        part.index = pd.MultiIndex.from_product(
+            [[label], range(5)], names=["origin", "row"]
+        )
+        parts.append(part)
+    reached = pd.concat(parts)
+    table = None if cap is None else EgressTable(graph, exchanges, cap)
+    options = dict(
+        exchanges=exchanges,
+        exchange_distance=250,
+        exchange_time=60,
+        max_egress=cap,
+        table=table,
+    )
+
+    many = graph.spread_many(reached, origins, 900, from_start=False, **options)
+    for label, start in origins.items():
+        rows = reached[reached.index.get_level_values("origin") == label]
+        one = graph.spread(rows, start, 900, from_start=False, **options)
+        part = many[many["origin"] == label].drop(columns="origin")
+        pd.testing.assert_frame_equal(
+            part.reset_index(drop=True), one.reset_index(drop=True)
+        )
