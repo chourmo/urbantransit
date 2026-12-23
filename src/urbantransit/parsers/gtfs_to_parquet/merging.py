@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 import pandas as pd
+import provenancehelpers as ph
 
 from urbantransit.utils.ids import (
     map_ids,
@@ -101,4 +102,12 @@ class MergeMixin:
 
         self.lines, _ = self._merge_file(
             self.lines, other_lines, column="line_gid", seed=seed
+        )
+
+        # provenance: the sources of both feeds, and a merge step
+        sources = self.provenance["sources"] + other.provenance["sources"]
+        self.provenance = ph.add_step(
+            {**self.provenance, "sources": sources},
+            "merge",
+            {"other": other.provenance["parameters"]},
         )

@@ -238,6 +238,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
@@ -440,6 +441,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
@@ -635,6 +637,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       - pypi: https://files.pythonhosted.org/packages/14/7d/351c43d812b94197fe279dc3e0defc6886e4be5a144fc191b8635b0fd839/shapely-2.2.0-cp315-cp315-win_amd64.whl
@@ -894,6 +897,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
@@ -1126,6 +1130,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
@@ -1351,6 +1356,7 @@ environments:
       - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
       - pypi: ./
       - pypi: https://files.pythonhosted.org/packages/14/7d/351c43d812b94197fe279dc3e0defc6886e4be5a144fc191b8635b0fd839/shapely-2.2.0-cp315-cp315-win_amd64.whl
@@ -10860,6 +10866,16 @@ packages:
   run_exports: {}
   size: 39802
   timestamp: 1797881207758
+- conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
+  sha256: e90815a011b078551d92ffcbc23453bb0208f637db68156ea2084d29540c68c3
+  md5: 49234802619400e8145aa9e910c15750
+  depends:
+  - python >=3.11
+  - python *
+  license: MIT
+  run_exports: {}
+  size: 9464
+  timestamp: 1798046949475
 - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
   sha256: 9d13d6fec05b274b448b37d13e55696f1c4100363f417d3424accc3b8e6993af
   md5: 3f61901a8e4403dcc4b5acab7d54b363

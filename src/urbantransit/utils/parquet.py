@@ -1,9 +1,13 @@
 """Utilities for storing UrbanTransit metadata in dataframe and Parquet attributes."""
 
 import json
+from pathlib import Path
 
+import geopandas as gpd
 import pandas as pd
+import provenancehelpers as ph
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 METADATA_KEY = b"urbantransit"
 DATAFRAME_METADATA_KEY = "urbantransit"
@@ -79,3 +83,73 @@ def read_metadata(
         )
 
     return metadata_year, metadata_week
+
+
+# --- provenance and column documentation (provenancehelpers) ---------------
+
+PRODUCER = "urbantransit"
+# other packages whose version changes the converted feeds
+SOFTWARE = ("listandstruct", "geometryhelpers", "pandasgraph")
+
+
+def to_table(
+    data: pd.DataFrame,
+    preserve_index: bool = False,
+    provenance: dict | None = None,
+    columns: dict | None = None,
+) -> pa.Table:
+    """A pyarrow Table of a DataFrame, with the provenance in the schema
+    metadata and the documentation of the columns in the field metadata.
+
+    A GeoDataFrame is converted by geopandas (GeoParquet metadata: CRS, bbox)
+    through an in-memory Parquet file. The attrs are kept (``pandas`` metadata
+    or ``PANDAS_ATTRS``), as with ``to_parquet``.
+    """
+    if isinstance(data, gpd.GeoDataFrame):
+        buffer = pa.BufferOutputStream()
+        data.to_parquet(buffer, index=preserve_index, compression="snappy")
+        table = pq.read_table(pa.BufferReader(buffer.getvalue()))
+    else:
+        table = pa.Table.from_pandas(data, preserve_index=preserve_index)
+    if provenance is not None:
+        table = ph.attach(table, provenance)
+    if columns:
+        table = ph.attach_columns(table, columns)
+    return table
+
+
+def write_parquet(
+    data: pd.DataFrame,
+    path: str | Path,
+    preserve_index: bool = False,
+    provenance: dict | None = None,
+    columns: dict | None = None,
+) -> None:
+    """Write a DataFrame to a Parquet file, see ``to_table``."""
+    pq.write_table(to_table(data, preserve_index, provenance, columns), path)
+
+
+def read_provenance(schema: pa.Schema) -> dict | None:
+    """The provenance block of a Parquet schema, None without a valid one."""
+    provenance = ph.from_metadata(schema.metadata)
+    if provenance is None or ph.validate(provenance):
+        return None
+    return provenance
+
+
+def add_step(provenance: dict | None, name: str, parameters: dict) -> dict | None:
+    """The provenance with a step added, None without provenance."""
+    if provenance is None:
+        return None
+    return ph.add_step(provenance, name, parameters)
+
+
+def dataset_provenance(dataset, year: int, week: int) -> dict | None:
+    """The provenance block of the first file of the year and week partition of
+    a pyarrow dataset, None without a valid one."""
+    import pyarrow.dataset as ds
+
+    expression = (ds.field("year") == year) & (ds.field("week") == week)
+    for fragment in dataset.get_fragments(filter=expression):
+        return read_provenance(fragment.physical_schema)
+    return None

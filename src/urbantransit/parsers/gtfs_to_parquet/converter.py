@@ -5,6 +5,7 @@ from pathlib import Path
 import listandstruct as ls
 import numpy as np
 import pandas as pd
+import provenancehelpers as ph
 import pyproj
 from geometryhelpers import (
     Points,
@@ -18,6 +19,7 @@ from urbantransit.utils.ids import (
     random_ids,
 )
 from urbantransit.utils.logging import transitlog
+from urbantransit.utils.parquet import PRODUCER, SOFTWARE
 
 from ..parser import GTFSParser
 from . import arcs, geometry, line_ids, timetable
@@ -100,6 +102,21 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
 
         self.path = Path(path)
         self.name = self.path.stem
+        # provenance of the files written, see provenancehelpers: the name of
+        # the feed (never its folder) and the parameters
+        self.provenance = ph.make_provenance(
+            PRODUCER,
+            software=SOFTWARE,
+            sources=[ph.source(self.path)],
+            parameters={
+                "year": year,
+                "week": week,
+                "crs": str(crs),
+                "raw": raw,
+                "allow_partial_week": allow_partial_week,
+                "seed": seed if isinstance(seed, int) else None,
+            },
+        )
 
         parser = GTFSParser(self.path)
         # validate that the week and year are present in the feed

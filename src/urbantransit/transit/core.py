@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,7 @@ from pyproj import CRS
 from ..constants import WALK_SPEED
 from ..utils.crs import check_crs_bounds, working_crs
 from ..utils.logging import transitlog
+from ..utils.parquet import add_step
 from ..utils.time import WEEKDAYS, DayTime, seconds_to_text
 from .agencies import Agencies
 from .lines import Lines
@@ -60,8 +62,12 @@ class Transit:
         agencies: Agencies,
         transfers: Transfers | None = None,
         crs=None,
+        provenance: dict | None = None,
     ):
         self.lines = lines
+        # provenance of the files written (see provenancehelpers): that of the
+        # lines read if None, with a step for each change of the network
+        self.provenance = provenance if provenance is not None else lines.provenance
         self.stops = stops
         self.agencies = agencies
         self.transfers = transfers
@@ -130,12 +136,12 @@ class Transit:
         return cls(lines, stops, agencies, transfers, crs=crs)
 
     def to_parquet(self, save_path: str | Path):
-        """Save to Parquet"""
-        self.lines.to_parquet(save_path)
-        self.stops.to_parquet(save_path)
-        self.agencies.to_parquet(save_path)
+        """Save to Parquet, with the provenance of the network"""
+        self.lines.to_parquet(save_path, self.provenance)
+        self.stops.to_parquet(save_path, self.provenance)
+        self.agencies.to_parquet(save_path, self.provenance)
         if self.transfers is not None:
-            self.transfers.to_parquet(save_path)
+            self.transfers.to_parquet(save_path, self.provenance)
 
     # ----------------------------------------------------------------------
     # synchronize ids between dataframe functions
@@ -183,6 +189,11 @@ class Transit:
         """
 
         self.lines = self.lines.filter_time_range(start, end, inclusive)
+        self.provenance = add_step(
+            self.provenance,
+            "filter_time",
+            {"start": _json(start), "end": _json(end), "inclusive": inclusive},
+        )
 
         # invalidate transfers
         self.transfers = None
@@ -220,6 +231,9 @@ class Transit:
 
         # filter routes
         self.agencies = self.agencies.filter_routes(route_gids)
+        self.provenance = add_step(
+            self.provenance, "filter_box", {"bounding_box": list(bounding_box)}
+        )
 
         # synchronise lines and stops
         self._sync_lines_to_agencies()
@@ -277,6 +291,17 @@ class Transit:
             transitlog.info(f"{drop.sum()} dominated transfers dropped")
         transfers.pruned = prune
         self.transfers = transfers
+        self.provenance = add_step(
+            self.provenance,
+            "add_transfers",
+            {
+                "min_transfer": min_transfer,
+                "max_transfer": max_transfer,
+                "dist": _json(dist),
+                "speed": speed,
+                "prune": prune,
+            },
+        )
 
     # ----------------------------------------------------------------------
     # Graph creation
@@ -516,6 +541,15 @@ class Transit:
                 _reverse_gids(data["line_gid"], pairs), index=data.index
             )
         )
+        self.provenance = add_step(
+            self.provenance,
+            "add_reverse_lines",
+            {
+                "max_distance": max_distance,
+                "max_stop_difference": max_stop_difference,
+                "min_trips_ratio": min_trips_ratio,
+            },
+        )
         return pairs
 
     def _stored_reverse_lines(self) -> pd.DataFrame | None:
@@ -731,6 +765,18 @@ class Transit:
 
 
 DAY = 24 * 3600
+
+
+def _json(value):
+    """A parameter as a JSON value for the provenance: a DayTime as a dict, a
+    dict with text keys, numbers as numbers"""
+    if dataclasses.is_dataclass(value):
+        return dataclasses.asdict(value)
+    if isinstance(value, dict):
+        return {str(k): float(v) for k, v in value.items()}
+    if isinstance(value, int | float):
+        return value
+    return str(value)
 
 
 def _cutoff_seconds(cutoff_hour: int | None) -> int:
