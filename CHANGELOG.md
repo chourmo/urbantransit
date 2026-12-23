@@ -3,6 +3,13 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
+## 0.21.1 (2026-12-23)
+
+- Accepts urbandata-fr up to 0.6 (`>=0.2.0,<0.7`, was `<0.3`), so that
+  urbantransit can be installed beside the providers and converters of
+  urbandata-fr. `urbantransit.downloader` still re-exports `API_URL`,
+  `GEO_API_URL` and `TransportDataGouv`, unchanged in these versions.
+
 ## 0.21.0 (2026-12-23)
 
 - Provenance block of provenancehelpers in the Parquet metadata of the files
