@@ -3,7 +3,7 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
-## Unreleased
+## 0.21.1 (2026-12-23)
 
 - Accepts urbandata-fr up to 0.6 (`>=0.2.0,<0.7`, was `<0.3`), so that
   urbantransit can be installed beside the providers and converters of
