@@ -80,6 +80,33 @@ pixi run clean -- ./data/gtfs
 Les mêmes commandes sont disponibles directement après installation avec
 `urbantransit validate`, `urbantransit parse` et `urbantransit clean`.
 
+## Provenance et documentation des colonnes
+
+Les fichiers Parquet écrits par `GTFStoParquet` (`to_parquet`, `to_dataset`) et
+par `Transit.to_parquet` portent le bloc de provenance de
+[provenancehelpers](https://github.com/chourmo/provenancehelpers), dans la clé
+`provenance` des métadonnées Parquet :
+
+- `sources` : le nom du flux GTFS (jamais son dossier), plusieurs après `merge` ;
+- `parameters` : année, semaine, CRS et options de la conversion ;
+- `steps` : les transformations de `Transit` (`filter_time`, `filter_box`,
+  `add_transfers`, `add_reverse_lines`), dans l'ordre.
+
+Chaque colonne est documentée en français dans les métadonnées de son champ
+(`urbantransit.columns`) : description, unité (`departure`, `travel`,
+`to_walk` en secondes), colonne GTFS d'origine.
+
+```python
+import provenancehelpers as ph
+
+ph.read_provenance("lines.parquet")["sources"]  # [{"file": "AMP 06_2026.zip"}]
+ph.read_columns("lines.parquet")["travel"]
+```
+
+La clé `urbantransit` (année et semaine) reste écrite et lue comme avant. Les
+tables `Stops` et `Lines` de `to_dataset` ont maintenant les métadonnées
+GeoParquet (CRS, emprise).
+
 ## Structure
 
 - `src/urbantransit/` : package Python

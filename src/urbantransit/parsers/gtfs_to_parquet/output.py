@@ -3,14 +3,13 @@
 from pathlib import Path
 from uuid import uuid4
 
-import geopandas as gpd
 import listandstruct as ls
 import pandas as pd
-import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.fs as pafs
 
-from urbantransit.utils.parquet import add_metadata
+from urbantransit.columns import AGENCIES, LINES, STOPS
+from urbantransit.utils.parquet import add_metadata, to_table, write_parquet
 
 
 class ParquetOutputMixin:
@@ -82,19 +81,19 @@ class ParquetOutputMixin:
 
         file_path = self._table_file_path(path, "agencies.parquet", overwrite)
         agencies = self._add_partition_columns(self._agencies_with_routes())
-        agencies.to_parquet(file_path, index=True)
+        write_parquet(agencies, file_path, True, self.provenance, AGENCIES)
 
     def stops_to_parquet(self, path: Path, overwrite: bool = False) -> None:
         """Save stops to a Parquet file in Path."""
         file_path = self._table_file_path(path, "stops.parquet", overwrite)
         stops = self._add_partition_columns(self.stops)
-        stops.to_parquet(file_path, index=True)
+        write_parquet(stops, file_path, True, self.provenance, STOPS)
 
     def lines_to_parquet(self, path: Path, overwrite: bool = False) -> None:
         """Save lines to a Parquet file in Path."""
         file_path = self._table_file_path(path, "lines.parquet", overwrite)
         lines = self._add_partition_columns(self.lines)
-        lines.to_parquet(file_path, index=False)
+        write_parquet(lines, file_path, False, self.provenance, LINES)
 
     def to_dataset(self, path: str | Path, overwrite: bool = False) -> None:
         """Write agencies, stops, and lines as Hive-partitioned Parquet datasets.
@@ -106,13 +105,13 @@ class ParquetOutputMixin:
 
         path = Path(path)
         tables = (
-            ("Agencies", self._agencies_with_routes(), True),
-            ("Stops", self.stops, True),
-            ("Lines", self.lines, False),
+            ("Agencies", self._agencies_with_routes(), True, AGENCIES),
+            ("Stops", self.stops, True, STOPS),
+            ("Lines", self.lines, False, LINES),
         )
         datasets = []
 
-        for name, data, preserve_index in tables:
+        for name, data, preserve_index, columns in tables:
             table_path = path / name
             partition_path = table_path / f"year={self.year}" / f"week={self.week}"
 
@@ -125,11 +124,9 @@ class ParquetOutputMixin:
                 agency_ids = self._agency_ids(data)
                 data = data.loc[~agency_ids.isin(existing_agency_ids)]
 
+            # GeoParquet metadata (CRS, bbox), provenance and columns
             data = self._add_partition_columns(data)
-            if isinstance(data, gpd.GeoDataFrame):
-                table = pa.table(data.to_arrow(index=preserve_index))
-            else:
-                table = pa.Table.from_pandas(data, preserve_index=preserve_index)
+            table = to_table(data, preserve_index, self.provenance, columns)
 
             datasets.append((table_path, table, existing_files))
 

@@ -8,8 +8,8 @@ authors = [{name = "chourmo", email = "vincenttinet@icloud.com"}]
 requires-python = ">= 3.11"
 # Keep in sync with [tool.pixi.dependencies] and
 # [tool.pixi.package.run-dependencies]. listandstruct (>=0.6.1,<0.7),
-# geometryhelpers (>=0.4.9,<0.5), pandasgraph (>=0.16.0,<2) and
-# urbandata-fr (>=0.2.0,<0.3) are also
+# geometryhelpers (>=0.4.9,<0.5), pandasgraph (>=0.16.0,<2),
+# urbandata-fr (>=0.2.0,<0.3) and provenancehelpers (>=0.2.0,<0.3) are also
 # required, but only published on the
 # https://prefix.dev/urbandev conda channel: listing them here would make the
 # editable PyPI install of this package fail, as they are not on PyPI.
@@ -49,6 +49,7 @@ listandstruct = ">=0.6.1,<0.7"
 geometryhelpers = ">=0.4.9,<0.5"
 pandasgraph = ">=0.16.0,<2"
 urbandata-fr = ">=0.2.0,<0.3"
+provenancehelpers = ">=0.2.0,<0.3"
 pytest = ">=9.2.0,<10"
 
 [tool.pixi.package] 
@@ -78,6 +79,7 @@ listandstruct = ">=0.6.1,<0.7"
 geometryhelpers = ">=0.4.9,<0.5"
 pandasgraph = ">=0.16.0,<2"
 urbandata-fr = ">=0.2.0,<0.3"
+provenancehelpers = ">=0.2.0,<0.3"
 
 [tool.pixi.tasks]
 run = "python -m urbantransit --help"

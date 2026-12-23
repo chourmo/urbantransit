@@ -4,12 +4,14 @@ from pathlib import Path
 import listandstruct as ls
 import numpy as np
 import pandas as pd
+import provenancehelpers as ph
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from geometryhelpers import first_point, last_point, pairs
 from pyproj import CRS
 
+from ..columns import TRANSFERS
 from ..constants import WALK_SPEED
 from ..utils.logging import transitlog
 from .lines import to_stop_sequence
@@ -441,8 +443,9 @@ class Transfers:
             params.get("pruned", False),
         )
 
-    def to_parquet(self, path: str | Path):
-        """Save transfers to path, with their parameters in the Parquet metadata."""
+    def to_parquet(self, path: str | Path, provenance: dict | None = None):
+        """Save transfers to path, with their parameters in the Parquet metadata,
+        the provenance if given and the documentation of the columns."""
 
         if isinstance(self.dists, dict):
             # JSON object keys are strings: store pairs to keep route_type ints
@@ -466,6 +469,9 @@ class Transfers:
         metadata = dict(table.schema.metadata or {})
         metadata[METADATA_KEY] = json.dumps(params).encode()
         table = table.replace_schema_metadata(metadata)
+        if provenance is not None:
+            table = ph.attach(table, provenance)
+        table = ph.attach_columns(table, TRANSFERS)
         pq.write_table(table, Path(path) / self.FILE)
 
     def without(self, drop: np.ndarray) -> "Transfers":

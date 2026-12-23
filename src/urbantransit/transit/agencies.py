@@ -2,12 +2,18 @@ from pathlib import Path
 
 import listandstruct as ls
 import pandas as pd
-import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
+from ..columns import AGENCIES
 from ..utils.ids import filter_ids
-from ..utils.parquet import add_metadata, read_metadata
+from ..utils.parquet import (
+    add_metadata,
+    dataset_provenance,
+    read_metadata,
+    read_provenance,
+    write_parquet,
+)
 
 
 class Agencies:
@@ -15,6 +21,8 @@ class Agencies:
 
     DATASET = "Agencies"
     FILE = "agencies.parquet"
+    # provenance block of the files read (see provenancehelpers)
+    provenance: dict | None = None
     GID = "agency_gid"
 
     def __init__(self, data, year, week):
@@ -39,7 +47,9 @@ class Agencies:
             )
             table = table.to_pandas(types_mapper=pd.ArrowDtype)
 
-            return cls(table, year, week)
+            result = cls(table, year, week)
+            result.provenance = dataset_provenance(dataset, year, week)
+            return result
 
         except Exception as e:
             raise RuntimeError(
@@ -55,17 +65,21 @@ class Agencies:
         file_path = Path(path) / cls.FILE
 
         try:
-            year, week = read_metadata(pq.read_schema(file_path), year, week)
+            schema = pq.read_schema(file_path)
+            year, week = read_metadata(schema, year, week)
             table = pd.read_parquet(file_path, dtype_backend="pyarrow")
-            return cls(table, year, week)
+            result = cls(table, year, week)
+            result.provenance = read_provenance(schema)
+            return result
 
         except Exception as e:
             raise RuntimeError(
                 f"Failed to read Agencies parquet file '{file_path}': {e}"
             ) from e
 
-    def to_parquet(self, path: str | Path):
-        """Save to geoparquet file."""
+    def to_parquet(self, path: str | Path, provenance: dict | None = None):
+        """Save to a Parquet file, with the provenance (that of the file read
+        if None) and the documentation of the columns."""
 
         path = Path(path)
 
@@ -76,9 +90,13 @@ class Agencies:
             data = self.data
 
         data = add_metadata(data, self.year, self.week)
-        table = pa.Table.from_pandas(data, preserve_index=False)
-        write_path = path / self.FILE
-        pq.write_table(table, write_path)
+        write_parquet(
+            data,
+            path / self.FILE,
+            False,
+            provenance if provenance is not None else self.provenance,
+            AGENCIES,
+        )
 
     @staticmethod
     def pack_routes(routes: pd.DataFrame) -> pd.DataFrame:

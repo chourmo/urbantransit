@@ -1,0 +1,21 @@
+# Changelog
+
+Changes of urbantransit, by version. Versions are published on the
+`https://prefix.dev/urbandev` conda channel.
+
+## Unreleased
+
+- Provenance block of provenancehelpers in the Parquet metadata of the files
+  written by `GTFStoParquet` (`to_parquet`, `to_dataset`) and by
+  `Transit.to_parquet`, `Lines`, `Stops`, `Agencies` and `Transfers`: the name
+  of the GTFS feed, the conversion parameters (year, week, CRS, options), the
+  sources of both feeds after `merge`, and a step for each change of a
+  `Transit` (`filter_time`, `filter_box`, `add_transfers`,
+  `add_reverse_lines`). The readers keep the provenance of the files
+  (`provenance` attribute); `Transit` writes its own.
+- Documentation of the columns in their field metadata, in French
+  (`urbantransit.columns`: `AGENCIES`, `STOPS`, `LINES`, `TRANSFERS`).
+- Fix: the `Stops` and `Lines` tables of `to_dataset` had no GeoParquet
+  metadata (CRS, bbox); they are now written through geopandas.
+- The `urbantransit` metadata key (year and week) is unchanged.
+- Requires provenancehelpers 0.2.0 or later.
