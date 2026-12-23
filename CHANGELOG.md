@@ -3,7 +3,7 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
-## Unreleased
+## 0.21.0 (2026-12-23)
 
 - Provenance block of provenancehelpers in the Parquet metadata of the files
   written by `GTFStoParquet` (`to_parquet`, `to_dataset`) and by
