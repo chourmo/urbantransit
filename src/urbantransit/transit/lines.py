@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import geopandas as gpd
@@ -9,7 +10,6 @@ from geometryhelpers import first_point, last_point
 from ..columns import LINES
 from ..constants import LAST_STOP
 from ..utils.ids import filter_ids
-from ..utils.logging import transitlog
 from ..utils.parquet import (
     add_metadata,
     dataset_provenance,
@@ -18,6 +18,8 @@ from ..utils.parquet import (
     write_parquet,
 )
 from ..utils.time import DayTime
+
+logger = logging.getLogger(__name__)
 
 # columns of lines describing the from stop of an arc
 STOP_ATTRIBUTES = ("stop_name", "pickup_type", "drop_off_type", "timepoint")
@@ -254,9 +256,7 @@ class Lines:
         ].drop_duplicates()
 
         df = df.loc[df.line_gid.isin(in_range.values)].copy()
-        transitlog.info(
-            f"{full_length - len(df)} / {full_length} rows fully out of range"
-        )
+        logger.info(f"{full_length - len(df)} / {full_length} rows fully out of range")
         if df.empty:
             return Lines(self.data.iloc[0:0].copy(), self.year, self.week)
 

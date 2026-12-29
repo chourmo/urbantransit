@@ -3,6 +3,18 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
+## 0.22.0 (unreleased)
+
+- Logging like urbanstreets: nothing is shown by default, and importing the
+  package no longer removes handlers, sets the level or prints the messages.
+  `urbantransit.report(path)` writes the messages of a block to a text file;
+  `logging.basicConfig(level=logging.INFO)` shows them on screen.
+- The logger is named `urbantransit`, with one logger per module, instead of
+  `GTFS`; the module `urbantransit.utils.logging` is removed.
+- The command line still shows the progress, on the standard error.
+- `shortest_distances` with several processes warns in the calling process of
+  the origins without departure.
+
 ## 0.21.1 (2026-12-23)
 
 - Accepts urbandata-fr up to 0.6 (`>=0.2.0,<0.7`, was `<0.3`), so that

@@ -1,5 +1,6 @@
 """Merge of converted feeds."""
 
+import logging
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -9,7 +10,8 @@ from urbantransit.utils.ids import (
     map_ids,
     renumber_ids,
 )
-from urbantransit.utils.logging import transitlog
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .converter import GTFStoParquet
@@ -75,7 +77,7 @@ class MergeMixin:
         # remap agency_gid in the other stops, routes and lines only: the
         # colliding values also exist in self and must keep their meaning there
         if len(agency_mapper) > 0:
-            transitlog.info(
+            logger.info(
                 f"Renumbering {len(agency_mapper)} agency values to avoid collisions"
             )
             for frame in (other_stops, other_routes, other_lines):
@@ -88,14 +90,14 @@ class MergeMixin:
 
         # remap from_stop, to_stop and route_gid in lines to match new ids
         if len(stop_mapper) > 0:
-            transitlog.info(
+            logger.info(
                 f"Renumbering {len(stop_mapper)} stop values to avoid collisions"
             )
             other_lines["from_stop"] = map_ids(other_lines["from_stop"], stop_mapper)
             other_lines["to_stop"] = map_ids(other_lines["to_stop"], stop_mapper)
 
         if len(route_mapper) > 0:
-            transitlog.info(
+            logger.info(
                 f"Renumbering {len(route_mapper)} route values to avoid collisions"
             )
             other_lines["route_gid"] = map_ids(other_lines["route_gid"], route_mapper)

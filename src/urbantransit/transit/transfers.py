@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import listandstruct as ls
@@ -13,8 +14,9 @@ from pyproj import CRS
 
 from ..columns import TRANSFERS
 from ..constants import WALK_SPEED
-from ..utils.logging import transitlog
 from .lines import to_stop_sequence
+
+logger = logging.getLogger(__name__)
 
 DISTANCE_TYPE = float | pd.Series | dict[str, float]
 
@@ -243,7 +245,7 @@ class Transfers:
                 "distance",
             ]
         ]
-        transitlog.info(f"{len(df)} base transfers")
+        logger.info(f"{len(df)} base transfers")
         _l = max(len(df), 1)  # avoid dividing by zero in the logs below
 
         # walking time, and time to transfer: at least min_transfer
@@ -258,23 +260,23 @@ class Transfers:
         ]
 
         def _empty():
-            transitlog.warning("No transfer found")
+            logger.warning("No transfer found")
             return cls(
                 df[cols].iloc[0:0], min_transfer, max_transfer, dists, crs, speed
             )
 
         # drop not intersecting time ranges
         df = cls._drop_time_range(df, max_transfer)
-        transitlog.info(f"{(_l - len(df)) / _l:.1%} as incompatible time ranges")
+        logger.info(f"{(_l - len(df)) / _l:.1%} as incompatible time ranges")
 
         # filter transfers
         df = cls._drop_duplicated_lines(df)
-        transitlog.info(f"{(_l - len(df)) / _l:.1%} as duplicated to same lines")
+        logger.info(f"{(_l - len(df)) / _l:.1%} as duplicated to same lines")
         if df.empty:
             return _empty()
 
         df = cls._drop_by_time(df, arrivals, departures, max_transfer)
-        transitlog.info(f"{(_l - len(df)) / _l:.1%} as out of time range")
+        logger.info(f"{(_l - len(df)) / _l:.1%} as out of time range")
         if df.empty:
             return _empty()
 

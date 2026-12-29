@@ -1,4 +1,5 @@
 import dataclasses
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -11,13 +12,14 @@ from pyproj import CRS
 
 from ..constants import WALK_SPEED
 from ..utils.crs import check_crs_bounds, working_crs
-from ..utils.logging import transitlog
 from ..utils.parquet import add_step
 from ..utils.time import WEEKDAYS, DayTime, seconds_to_text
 from .agencies import Agencies
 from .lines import Lines
 from .stops import Stops
 from .transfers import DISTANCE_TYPE, Transfers
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..graph import TransitGraph
@@ -288,7 +290,7 @@ class Transit:
             drop = np.zeros(n_targets, dtype=bool)
             drop[graph._edge_flat[graph.dominated_edges()]] = True
             transfers = transfers.without(drop)
-            transitlog.info(f"{drop.sum()} dominated transfers dropped")
+            logger.info(f"{drop.sum()} dominated transfers dropped")
         transfers.pruned = prune
         self.transfers = transfers
         self.provenance = add_step(

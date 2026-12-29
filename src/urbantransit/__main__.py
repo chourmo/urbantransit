@@ -1,11 +1,13 @@
 """Command-line interface for urbantransit."""
 
 import argparse
+import logging
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .gtfs_utils import clean_gtfs_folder, parse_gtfs_folder
+from .logs import LOGGER
 from .parsers.parser import GTFSParser
 
 try:
@@ -108,10 +110,18 @@ def _parse(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    # the command line shows the progress, on the standard error
+    logger = logging.getLogger(LOGGER)
+    console, level = logging.StreamHandler(), logger.level
+    logger.addHandler(console)
+    logger.setLevel(logging.INFO)
     try:
         return args.handler(args)
     except (OSError, ValueError, RuntimeError) as error:
         parser.error(str(error))
+    finally:
+        logger.removeHandler(console)
+        logger.setLevel(level)
     return 2
 
 

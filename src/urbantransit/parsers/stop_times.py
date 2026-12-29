@@ -1,9 +1,9 @@
+import logging
+
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
-
-from urbantransit.utils.logging import transitlog
 
 from .base import _ConfiguredGTFSFileParser
 from .stop_times_schema import (
@@ -11,6 +11,8 @@ from .stop_times_schema import (
     STOP_TIMES_DEFAULTS,
     STOP_TIMES_SPEC,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
@@ -46,9 +48,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         )
         order = order.sort_values(["_first", "_seq"], kind="stable").index
         if not np.array_equal(order.to_numpy(), np.arange(len(df))):
-            transitlog.info(
-                f"{self.base_name} : Sort stop_times by trip and stop_sequence"
-            )
+            logger.info(f"{self.base_name} : Sort stop_times by trip and stop_sequence")
             df = df.iloc[order]
 
         new_trip = (df[id] != df[id].shift(1)).fillna(False)
@@ -85,7 +85,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         errors = len(sequence)
         if errors == 0:
             return None
-        transitlog.info(f"{self.base_name} : {errors} sequences with 1 stop removed")
+        logger.info(f"{self.base_name} : {errors} sequences with 1 stop removed")
         self.data = df.loc[~df[sequence_id].isin(sequence.index)]
         return None
 
@@ -112,7 +112,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         err = int(errors.sum())
         if err == 0:
             return None
-        transitlog.info(
+        logger.info(
             f"{self.base_name} : {err} stop_times shape_dist are not increasing"
         )
         df.loc[errors, "shape_dist_traveled"] = pd.NA
@@ -131,7 +131,7 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
         same_seq = (df["stop_sequence"] < df["stop_sequence"].shift(-1)).fillna(False)
         df = df.loc[~(same_stop & same_seq).astype(bool)].copy()
         if len(df) != ref_length:
-            transitlog.info(
+            logger.info(
                 f"{self.base_name} : {ref_length - len(df)} identical "
                 "consecutive stop_id dropped"
             )
@@ -218,6 +218,6 @@ class GTFSStopTimesParser(_ConfiguredGTFSFileParser):
                 f"(e.g. {examples})"
             )
             if self.time_order == "warn":
-                transitlog.warning(f"{self.base_name} : {message}")
+                logger.warning(f"{self.base_name} : {message}")
             else:
                 raise ValueError(message)

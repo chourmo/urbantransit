@@ -1,5 +1,6 @@
 """GTFStoParquet: convert a GTFS feed to Parquet tables for one week."""
 
+import logging
 from pathlib import Path
 
 import listandstruct as ls
@@ -18,13 +19,14 @@ from urbantransit.utils.ids import (
     intersect_ids,
     random_ids,
 )
-from urbantransit.utils.logging import transitlog
 from urbantransit.utils.parquet import PRODUCER, SOFTWARE
 
 from ..parser import GTFSParser
 from . import arcs, geometry, line_ids, timetable
 from .merging import MergeMixin
 from .output import ParquetOutputMixin
+
+logger = logging.getLogger(__name__)
 
 
 class GTFStoParquet(ParquetOutputMixin, MergeMixin):
@@ -129,7 +131,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         days = calendar_stats.loc[(year, week), "days_of_week"]
         if days != 7:
             self.check_week_in_period(parser, year, week, allow_partial_week)
-            transitlog.info(f"{self.name} : service on {days} days in week {week}")
+            logger.info(f"{self.name} : service on {days} days in week {week}")
         # times going backwards are errors in the feed, but the timetable is
         # still usable: convert with a warning (negative travel times)
         parser.validate(time_order="warn")
@@ -206,7 +208,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
             raise ValueError(
                 message + ", use allow_partial_week=True to convert it anyway"
             )
-        transitlog.warning(message + ", the timetable may be partial")
+        logger.warning(message + ", the timetable may be partial")
 
     # -----------------------------
     # FeedInfo.txt parser
@@ -364,7 +366,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         spaces = int((stripped.isin(known) & (stripped != ids.astype(str))).sum())
         if spaces:
             message += f"; {spaces} of these service_id differ only by spaces"
-        transitlog.warning(message)
+        logger.warning(message)
         return None
 
     def parse_trips(self, parser: GTFSParser) -> pd.DataFrame:
