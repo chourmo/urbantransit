@@ -14,6 +14,9 @@ Changes of urbantransit, by version. Versions are published on the
 - The command line still shows the progress, on the standard error.
 - `shortest_distances` with several processes warns in the calling process of
   the origins without departure.
+- Bounds on all dependencies, tested by the CI on Linux, macOS and Windows:
+  Python 3.12 (3.11 before), numpy 2.5.1, scipy 1.18.1, shapely 2.1.2, pyproj
+  3.8.0.
 
 ## 0.21.1 (2026-12-23)
 
