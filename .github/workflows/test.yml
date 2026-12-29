@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
 
     steps:
@@ -22,10 +22,69 @@ jobs:
           pixi-version: v0.86.0
           cache: true
           locked: true
-          environments: default
+          environments: default dev
 
       - name: Check package versions
         run: |
           pixi run python -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb")); assert p["project"]["version"] == p["tool"]["pixi"]["package"]["version"], "Pixi package version must match project.version"'
 
-      - run: pixi run test
+      - name: Check dependency bounds
+        run: |
+          pixi run python - <<'PY'
+          import re, tomllib
+          p = tomllib.load(open("pyproject.toml", "rb"))
+          project = {}
+          for dep in p["project"]["dependencies"]:
+              name = re.match(r"[A-Za-z0-9_.-]+", dep).group()
+              project[name] = dep[len(name):]
+          run = p["tool"]["pixi"]["package"]["run-dependencies"]
+          # the packages of the urbandev channel are only in run-dependencies
+          urbandev = {"listandstruct", "geometryhelpers", "pandasgraph", "urbandata-fr", "provenancehelpers"}
+          others = {k: v for k, v in run.items() if k != "python" and k not in urbandev}
+          assert project == others, f"project.dependencies {project} != run-dependencies {others}"
+          # the oldest environment pins the lower bounds
+          oldest = p["tool"]["pixi"]["feature"]["oldest"]["dependencies"]
+          for name, spec in run.items():
+              if name == "python":
+                  continue
+              lower = re.match(r">=([^,]+)", spec).group(1)
+              pin = oldest[name]["version"] if isinstance(oldest[name], dict) else oldest[name]
+              assert pin == f"{lower}.*", f"oldest {name} {pin} != {lower}.*"
+          python = re.match(r">= ?([0-9.]+)", p["project"]["requires-python"]).group(1)
+          assert oldest["python"] == f"{python}.*", f"oldest python != {python}.*"
+          PY
+
+      - run: pixi run -e dev lint
+
+      - run: pixi run -e dev ruff format --check src tests
+
+  test:
+    # the latest versions (default environment) and the oldest supported ones
+    # (Python 3.12 and the lower bounds of the dependencies)
+    # on Linux, and the latest versions on macOS (arm64) and Windows too
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        environment: [default, oldest]
+        include:
+          - os: macos-latest
+            environment: default
+          - os: windows-latest
+            environment: default
+    runs-on: ${{ matrix.os }}
+    # macOS runners are often unavailable: the macOS job does not block, run the
+    # tests on a Mac before merging when it stays pending or fails
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.86.0
+          cache: true
+          locked: true
+          environments: ${{ matrix.environment }}
+
+      - run: pixi run -e ${{ matrix.environment }} pytest

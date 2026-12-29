@@ -1,10 +1,12 @@
+import logging
+
 import pandas as pd
 import pyarrow as pa
 
-from urbantransit.utils.logging import transitlog
-
 from .base import _ConfiguredGTFSFileParser
 from .calendar_schema import CALENDAR_BOOLEAN_COLS, CALENDAR_DEFAULTS, CALENDAR_SPEC
+
+logger = logging.getLogger(__name__)
 
 
 class GTFSCalendarParser(_ConfiguredGTFSFileParser):
@@ -81,7 +83,7 @@ class GTFSCalendarParser(_ConfiguredGTFSFileParser):
             mask = mask | ((calendar["_dayofweek"] == day) & (calendar[day]))
         calendar = calendar.loc[mask, ["service_id", "date"]]
 
-        transitlog.info(
+        logger.info(
             f"{self.base_name} : Calendar from {calendar['date'].dt.date.min()} "
             f"to {calendar['date'].dt.date.max()}"
         )

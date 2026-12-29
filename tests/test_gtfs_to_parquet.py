@@ -210,7 +210,7 @@ def test_times_going_backwards_are_converted_with_a_warning(tmp_path, caplog):
         "TB1,08:12:00,08:12:00,B2,2", "TB1,08:09:00,08:12:00,B2,2"
     )
     path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
-    with caplog.at_level(logging.WARNING, logger="GTFS"):
+    with caplog.at_level(logging.WARNING, logger="urbantransit"):
         feed = GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
     assert "times go backwards in 1 trips" in caplog.text
     assert len(feed.lines) > 0
@@ -377,7 +377,7 @@ def test_trips_with_unknown_service_id_are_reported(tmp_path, caplog):
         .replace("RA,WK,TA3", "RA,OTHER,TA3")
     )
     path = write_feed(tmp_path / "feed", **{"trips.txt": trips})
-    with caplog.at_level(logging.WARNING, logger="GTFS"):
+    with caplog.at_level(logging.WARNING, logger="urbantransit"):
         GTFStoParquet(path, crs="EPSG:2154", year=YEAR, week=WEEK)
     assert "2 trips dropped, their service_id is not in calendar.txt" in caplog.text
     assert "' WK'" in caplog.text and "'OTHER'" in caplog.text
@@ -387,7 +387,7 @@ def test_trips_with_unknown_service_id_are_reported(tmp_path, caplog):
 def test_no_warning_when_all_services_are_known(feed_dir, caplog):
     import logging
 
-    with caplog.at_level(logging.WARNING, logger="GTFS"):
+    with caplog.at_level(logging.WARNING, logger="urbantransit"):
         GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
     assert "trips dropped" not in caplog.text
 

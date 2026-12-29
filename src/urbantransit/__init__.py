@@ -1,3 +1,10 @@
+import logging
+
+from .logs import LOGGER, report
+
+# a library only adds a NullHandler: the application chooses where the log goes
+logging.getLogger(LOGGER).addHandler(logging.NullHandler())
+
 __all__ = [
     "DayTime",
     "EgressTable",
@@ -12,6 +19,7 @@ __all__ = [
     "match_route_gids",
     "match_stop_gids",
     "parse_gtfs_folder",
+    "report",
 ]
 
 

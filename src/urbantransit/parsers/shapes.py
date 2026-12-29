@@ -1,10 +1,12 @@
+import logging
+
 import pandas as pd
 from geometryhelpers import geographic_distance
 
-from urbantransit.utils.logging import transitlog
-
 from .base import _ConfiguredGTFSFileParser
 from .shapes_schema import SHAPES_BOOLEAN_COLS, SHAPES_DEFAULTS, SHAPES_SPEC
+
+logger = logging.getLogger(__name__)
 
 
 class GTFSShapesParser(_ConfiguredGTFSFileParser):
@@ -52,7 +54,7 @@ class GTFSShapesParser(_ConfiguredGTFSFileParser):
         singles = self.has_single_point()
 
         if len(singles) > 0:
-            transitlog.info(
+            logger.info(
                 f"{self.base_name} : {len(singles)} shape_ids contained only one point"
             )
 

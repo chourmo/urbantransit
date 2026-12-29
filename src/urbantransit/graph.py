@@ -1,4 +1,5 @@
 import copy
+import logging
 import os
 import pickle
 import tempfile
@@ -16,8 +17,9 @@ import pyarrow.compute as pc
 import shapely
 
 from urbantransit.constants import LAST_STOP, WALK_SPEED
-from urbantransit.utils.logging import transitlog
 from urbantransit.utils.time import DayTime
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from urbantransit.transit import Lines, Transfers
@@ -202,7 +204,7 @@ class TransitGraph:
         if self.prune_transfers and not getattr(self.transfers, "pruned", False):
             dominated = self.dominated_edges()
             self.keep_edges(~dominated)
-            transitlog.info(f"{dominated.sum()} dominated transfers dropped")
+            logger.info(f"{dominated.sum()} dominated transfers dropped")
 
     def node_ids(self, line_gid, stop_sequence) -> np.ndarray:
         """Node ids of (line_gid, stop_sequence) pairs, LAST_STOP for the last
@@ -619,7 +621,7 @@ class TransitGraph:
                 self._pending_scans = []
                 break
             sources = self.round_transfers(end_time, t + 1)
-            transitlog.info(f"transfer round {t} : {len(sources)} transfers")
+            logger.info(f"transfer round {t} : {len(sources)} transfers")
 
     def shortest_distance(
         self,
@@ -694,7 +696,7 @@ class TransitGraph:
 
         sources = self.sources(x, y, start, start_distance, speed)
         if not sources:
-            transitlog.warning("no departure near the start point")
+            logger.warning("no departure near the start point")
             empty = np.zeros(0, dtype="int64")
             return empty, empty, empty
 
@@ -1049,6 +1051,12 @@ class TransitGraph:
                     max_workers=workers, initializer=_init_worker, initargs=(path,)
                 ) as executor:
                     parts = list(executor.map(_search_chunk, tasks))
+            # the messages of the processes are not seen here
+            unreached = n - len(np.unique(np.concatenate([p[0] for p in parts])))
+            if unreached:
+                logger.warning(
+                    f"no departure near the start point: {unreached} origins"
+                )
 
         origin, node, transfers, time = (
             np.concatenate([p[i] for p in parts]) for i in range(4)

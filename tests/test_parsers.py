@@ -166,7 +166,7 @@ def test_times_going_backwards_can_warn(tmp_path, caplog):
         "TA2,08:06:00,08:06:00,S3,3", "TA2,08:03:00,08:06:00,S3,3"
     )
     path = write_feed(tmp_path / "feed", **{"stop_times.txt": stop_times})
-    with caplog.at_level(logging.WARNING, logger="GTFS"):
+    with caplog.at_level(logging.WARNING, logger="urbantransit"):
         assert GTFSParser(path).validate(time_order="warn")
     assert "times go backwards in 1 trips" in caplog.text
 

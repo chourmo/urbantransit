@@ -1,3 +1,4 @@
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -11,7 +12,8 @@ from .matching import (  # noqa: F401
     match_stop_gids,
 )
 from .parsers import GTFSParser, GTFStoParquet
-from .utils.logging import transitlog
+
+logger = logging.getLogger(__name__)
 
 # Utilities to process GTFS files, including cleaning and parsing them
 # concurrently.
@@ -43,7 +45,7 @@ def clean_gtfs_folder(path: Path) -> pd.DataFrame:
     stats: list[pd.DataFrame] = []
 
     for filepath in path.iterdir():
-        transitlog.info(f"Processing {filepath.name}")
+        logger.info(f"Processing {filepath.name}")
 
         try:
             parser = GTFSParser(filepath, fix_inner_folder=True)
@@ -55,22 +57,20 @@ def clean_gtfs_folder(path: Path) -> pd.DataFrame:
             if parser.has_inverted_stopcodes():
                 stops = parser.get_stops()
                 stops.fix_codes()
-                transitlog.info(f"File {filepath.name} has inverted stop codes")
+                logger.info(f"File {filepath.name} has inverted stop codes")
                 to_clean["stops.txt"] = stops
 
             cal = parser.get_calendar()
             if cal is not None and cal.has_inverted_start_end_dates():
                 cal.fix_start_end_dates()
-                transitlog.info(
-                    f"File {filepath.name} has inverted start and end dates"
-                )
+                logger.info(f"File {filepath.name} has inverted start and end dates")
                 to_clean["calendar.txt"] = cal
 
             if len(to_clean) > 0:
                 parser.update(to_clean)
 
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-            transitlog.warning(f"Failed to process {filepath}: {exc}")
+            logger.warning(f"Failed to process {filepath}: {exc}")
 
     if not stats:
         return pd.DataFrame(columns=["year", "week", "days_of_week", "trips", "file"])
@@ -130,7 +130,7 @@ def parse_gtfs_folder(
 
     files = sorted(p for p in path.iterdir() if p.is_file() and p.suffix == ".zip")
     if len(files) == 0:
-        transitlog.warning(f"No GTFS zip files found in {path}")
+        logger.warning(f"No GTFS zip files found in {path}")
         return [] if not merge_feeds else None
 
     # one independent seed per archive, so that feeds draw different ids
@@ -142,12 +142,12 @@ def parse_gtfs_folder(
         )
 
     def _parse_one(filepath: Path):
-        transitlog.info(f"Parsing {filepath.name}")
+        logger.info(f"Parsing {filepath.name}")
         # quick validation + optional zip normalization
         try:
             GTFSParser(filepath, fix_inner_folder=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as e:
-            transitlog.error(f"Failed to validate {filepath.name}: {e}")
+            logger.error(f"Failed to validate {filepath.name}: {e}")
 
         return GTFStoParquet(
             filepath,
@@ -169,13 +169,13 @@ def parse_gtfs_folder(
                 feeds[fp] = future.result()
             except (OSError, ValueError, KeyError, TypeError, RuntimeError) as e:
                 errors[fp.name] = str(e)
-                transitlog.error(f"Failed to parse {fp.name}: {e}")
+                logger.error(f"Failed to parse {fp.name}: {e}")
 
     # file name order, whatever the order in which conversions finished
     feeds = [feeds[fp] for fp in files if fp in feeds]
-    transitlog.info(f"Parsed {len(feeds)} / {len(files)} files")
+    logger.info(f"Parsed {len(feeds)} / {len(files)} files")
     if errors:
-        transitlog.warning(f"Errors on {len(errors)} files: {errors}")
+        logger.warning(f"Errors on {len(errors)} files: {errors}")
 
     if not merge_feeds:
         return feeds

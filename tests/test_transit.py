@@ -1,5 +1,6 @@
 """Tests of Transit, Transfers and TransitGraph on the hand-made feed."""
 
+import logging
 from array import array
 
 import numpy as np
@@ -639,6 +640,23 @@ def test_shortest_distances_match_single_queries(transit_dir, workers):
     numbered = graph.shortest_distances(pairs, workers=1, **args)
     assert set(numbered.index.get_level_values("origin")) <= {0, 1, 2}
     assert len(numbered) == len(many)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_origins_without_departure_are_warned(transit_dir, workers, caplog):
+    transit = projected(transit_dir)
+    transit.add_transfers(60, 900, 50.0)
+    s1 = transit.stops.data.set_index("stop_id").geometry["S1"]
+    far = [(s1.x, s1.y), (s1.x + 50_000, s1.y)]
+    with caplog.at_level(logging.WARNING, logger="urbantransit"):
+        transit.graph().shortest_distances(
+            far,
+            start=DayTime("tuesday", 7, 55),
+            max_travel=1800,
+            start_distance=100,
+            workers=workers,
+        )
+    assert "no departure near the start point" in caplog.text
 
 
 def test_graph_refuses_departures_out_of_time_order(transit_dir):

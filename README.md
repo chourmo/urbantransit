@@ -80,6 +80,23 @@ pixi run clean -- ./data/gtfs
 Les mêmes commandes sont disponibles directement après installation avec
 `urbantransit validate`, `urbantransit parse` et `urbantransit clean`.
 
+## Journal
+
+La librairie n'affiche rien par défaut (la ligne de commande affiche sa
+progression). Pour écrire dans un fichier texte ce qui est lu, retiré ou
+complété pendant un bloc :
+
+```python
+from urbantransit import parse_gtfs_folder, report
+
+with report("journal.log"):
+    feed = parse_gtfs_folder(folder, crs=2154, year=2026, week=10)
+```
+
+Les messages utilisent le module `logging` : le logger `urbantransit` et un
+logger par module. `logging.basicConfig(level=logging.INFO)` les affiche à
+l'écran.
+
 ## Provenance et documentation des colonnes
 
 Les fichiers Parquet écrits par `GTFStoParquet` (`to_parquet`, `to_dataset`) et
