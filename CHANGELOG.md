@@ -3,7 +3,7 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
-## 0.22.0 (unreleased)
+## 0.22.0 (2026-12-29)
 
 - Logging like urbanstreets: nothing is shown by default, and importing the
   package no longer removes handlers, sets the level or prints the messages.
