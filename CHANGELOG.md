@@ -3,6 +3,11 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
+## 0.22.1 (2026-12-31)
+
+- urbandata-fr up to 0.8 and provenancehelpers 0.3 are accepted (`<0.9` and
+  `<0.4`), so that the package installs beside cataloghelpers 1.2.
+
 ## 0.22.0 (2026-12-29)
 
 - Logging like urbanstreets: nothing is shown by default, and importing the
