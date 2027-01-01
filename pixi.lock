@@ -255,11 +255,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.7.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.zstd-1.8.1-py314h723298c_1.conda
@@ -478,11 +478,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-1.3.2-h8088a28_3.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-ng-2.3.3-h31dac16_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.zstd-1.7.0-py314h680f03e_1.conda
@@ -693,11 +693,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-1.3.2-hfd05255_3.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-ng-2.3.3-h0261ad2_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
   dev:
     channels:
@@ -964,11 +964,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/uvicorn-0.52.4-pyhc90fa1f_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.0-pyhcf101f3_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
@@ -1213,11 +1213,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-1.3.2-h8088a28_3.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-ng-2.3.3-h31dac16_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
       win-64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
@@ -1454,11 +1454,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-1.3.2-hfd05255_3.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zlib-ng-2.3.3-h0261ad2_1.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/listandstruct-0.6.1-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/pandasgraph-1.0.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/urbandev/noarch/provenancehelpers-0.2.0-pyh4616a5c_0.conda
-      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
+      - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
       - pypi: ./
   oldest:
     channels:
@@ -6852,7 +6852,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/shapely?source=hash-mapping
+  - pkg:pypi/shapely?source=compressed-mapping
   run_exports: {}
   size: 647323
   timestamp: 1789120071523
@@ -18291,6 +18291,24 @@ packages:
     - zstd >=1.6.0,<1.7.0a0
   size: 368181
   timestamp: 1795494307922
+- conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.22-pyh4616a5c_0.conda
+  sha256: 97641c664b0599ee6b82f578b461cc7ddad53f9d23f88c2297a92361c24089bb
+  md5: fd37b3d2cbe11638f9852728740ff8bf
+  depends:
+  - pandas >=3.0.5,<4
+  - geopandas >=1.2.0,<2
+  - numpy >=2.5.1,<3
+  - pyarrow >=24.0.0,<27
+  - pyproj >=3.7.1,<4
+  - shapely >=2.1.1,<3
+  - scipy >=1.18.0,<2
+  - listandstruct >=0.6.1,<0.7
+  - python >=3.12
+  - python *
+  license: MIT
+  run_exports: {}
+  size: 34271
+  timestamp: 1798734038993
 - conda: https://prefix.dev/urbandev/noarch/geometryhelpers-0.4.9-pyh4616a5c_0.conda
   sha256: 7c52bbdc555a601213b17f8648aee14c09a6b0c4eda28d6e4eab17a624b4c34b
   md5: c367a07104af6afe375fb306d82df9e3
@@ -18366,6 +18384,25 @@ packages:
   run_exports: {}
   size: 9464
   timestamp: 1798046949475
+- conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.10.0-pyh4616a5c_0.conda
+  sha256: 79444835479123b1fc94e890bd92f1ea662cb1f9efa14683b5685df4f339d469
+  md5: a60c180d969b483b1a822564fa97355c
+  depends:
+  - python >=3.12
+  - python *
+  - pandas >=3.0.5,<4
+  - py7zr >=1.1.4,<2
+  - pyarrow >=24.0.0,<27
+  - geopandas >=1.2.0,<2
+  - pyogrio >=0.12,<0.14
+  - provenancehelpers >=0.2.0,<0.4
+  - geometryhelpers >=0.4.22,<0.5
+  - shapely >=2.1.2,<3
+  - tifffile >=2024.8.30
+  - pyosmium >=4.3.0,<5
+  run_exports: {}
+  size: 37963
+  timestamp: 1798802500297
 - conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.2.0-pyh4616a5c_0.conda
   sha256: 9d13d6fec05b274b448b37d13e55696f1c4100363f417d3424accc3b8e6993af
   md5: 3f61901a8e4403dcc4b5acab7d54b363
@@ -18376,24 +18413,6 @@ packages:
   run_exports: {}
   size: 11454
   timestamp: 1796671969573
-- conda: https://prefix.dev/urbandev/noarch/urbandata-fr-0.8.1-pyh4616a5c_0.conda
-  sha256: 608d3c172119eaac6e66974e58364dee68ea50e2447bb546fb76800dd7cc2f01
-  md5: 0b2a31a245c2e160b439f0d7cb70977e
-  depends:
-  - python >=3.12
-  - python *
-  - pandas >=3.0.5,<4
-  - py7zr >=1.1.4,<2
-  - pyarrow >=24.0.0,<27
-  - geopandas >=1.1.4,<2
-  - pyogrio >=0.12,<0.14
-  - provenancehelpers >=0.2.0,<0.3
-  - shapely >=2.1.2,<3
-  - tifffile >=2024.8.30
-  - pyosmium >=4.3.0,<5
-  run_exports: {}
-  size: 36904
-  timestamp: 1798717093587
 - pypi: ./
   name: urbantransit
   requires_dist:
