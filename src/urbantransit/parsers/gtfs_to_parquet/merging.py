@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 import provenancehelpers as ph
+import pyproj
 
 from urbantransit.utils.ids import (
     map_ids,
@@ -63,6 +64,11 @@ class MergeMixin:
         """Merge another GTFStoParquet object into this one, renumbering ids to
         avoid collisions"""
 
+        if pyproj.CRS(self.crs) != pyproj.CRS(other.crs):
+            raise ValueError(
+                f"Feeds converted in different CRS cannot be merged: "
+                f"{self.crs} and {other.crs}"
+            )
         seed = getattr(self, "_rng", None)
 
         # merge agencies

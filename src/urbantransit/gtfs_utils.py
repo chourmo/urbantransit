@@ -87,6 +87,7 @@ def parse_gtfs_folder(
     merge_feeds: bool = True,
     allow_partial_week: bool = False,
     seed: int | None = None,
+    precision: float | None = None,
 ):
     """Parse every GTFS archive in a folder and return transit feeds.
 
@@ -95,7 +96,7 @@ def parse_gtfs_folder(
     path : Path
         Directory containing GTFS zip files.
     crs : int
-        Coordinate reference system used by the parsed feed.
+        Projected CRS of the parsed feed and of its geometries.
     year : int
         Year associated with the transit dataset.
     week : int
@@ -115,6 +116,8 @@ def parse_gtfs_folder(
         it, in file name order, and feeds are merged in file name order, so
         the same seed and the same files give the same ids. None (default)
         draws different ids at each conversion.
+    precision : float, optional
+        Grid, in the unit of ``crs``, on which the coordinates are rounded.
 
     Returns
     -------
@@ -156,6 +159,7 @@ def parse_gtfs_folder(
             year=year,
             allow_partial_week=allow_partial_week,
             seed=seeds[filepath],
+            precision=precision,
         )
 
     feeds = {}

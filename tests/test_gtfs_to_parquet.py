@@ -3,9 +3,12 @@
 import numpy as np
 import pandas as pd
 import pytest
+import shapely
 from conftest import WEEK, YEAR
 
 from urbantransit.parsers import GTFStoParquet
+from urbantransit.transit.lines import Lines
+from urbantransit.transit.stops import Stops
 from urbantransit.utils.ids import id_array as ids
 
 MONDAY_8H = 8 * 3600
@@ -446,3 +449,53 @@ def test_ids_fit_a_signed_int64(feed):
     lines = feed.lines
     gid = int(ids(lines["line_gid"])[0])
     assert (lines["line_gid"] == gid).any()
+
+
+def test_geometries_are_saved_in_the_projected_crs(feed_dir, tmp_path):
+    feed = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+    feed.to_dataset(tmp_path)
+    for cls in (Stops, Lines):
+        data = cls.from_dataset(tmp_path, YEAR, WEEK).data
+        assert data.crs.to_epsg() == 2154
+        assert data.total_bounds[0] > 100_000  # metres, not degrees
+    # the bounding boxes stay in degrees
+    assert 5 < feed.agencies["bbox"].struct.field("xmin").iloc[0] < 6
+
+
+def test_precision_rounds_the_coordinates(feed_dir, tmp_path):
+    feed = GTFStoParquet(
+        feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, precision=0.01
+    )
+    for data in (feed.stops, feed.lines):
+        coordinates = shapely.get_coordinates(data.geometry.array)
+        np.testing.assert_allclose(coordinates, coordinates.round(2), rtol=0, atol=1e-6)
+        assert not data.geometry.is_empty.any()
+    assert feed.provenance["parameters"]["precision"] == 0.01
+
+
+@pytest.mark.parametrize("precision", [0, -1.0])
+def test_precision_must_be_positive(feed_dir, precision):
+    with pytest.raises(ValueError, match="precision"):
+        GTFStoParquet(
+            feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK, precision=precision
+        )
+
+
+def test_week_is_not_mixed_between_crs(feed_dir, tmp_path):
+    GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK).to_dataset(tmp_path)
+    # another agency of the same week, in another CRS
+    agency = feed_dir / "agency.txt"
+    agency.write_text(agency.read_text().replace("Test Agency", "Other Agency"))
+    other = GTFStoParquet(feed_dir, crs="EPSG:3944", year=YEAR, week=WEEK)
+    with pytest.raises(ValueError, match="holds geometries in"):
+        other.to_dataset(tmp_path)
+    assert Stops.from_dataset(tmp_path, YEAR, WEEK).data.crs.to_epsg() == 2154
+    other.to_dataset(tmp_path, overwrite=True)
+    assert Stops.from_dataset(tmp_path, YEAR, WEEK).data.crs.to_epsg() == 3944
+
+
+def test_feeds_of_different_crs_are_not_merged(feed_dir):
+    first = GTFStoParquet(feed_dir, crs="EPSG:2154", year=YEAR, week=WEEK)
+    second = GTFStoParquet(feed_dir, crs="EPSG:3944", year=YEAR, week=WEEK)
+    with pytest.raises(ValueError, match="different CRS"):
+        first.merge(second)

@@ -208,7 +208,8 @@ class Transit:
         Parameters
         ----------
         bounding_box : tuple[float, float, float, float]
-            Bounding box in the form ``(xmin, xmax, ymin, ymax)``.
+            Bounding box in the form ``(xmin, xmax, ymin, ymax)``, in degrees
+            (EPSG:4326), as the bounding boxes of the routes.
 
         Notes
         -----
