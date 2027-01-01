@@ -3,7 +3,7 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
-## Unreleased
+## 0.23.0 (2027-01-01)
 
 - **Breaking**: the geometries of the stops and lines are saved in the CRS of the
   conversion, no longer in EPSG:4326. The bounding boxes of the agencies and
