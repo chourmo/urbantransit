@@ -3,6 +3,11 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
+## 0.23.1 (2027-01-01)
+
+- urbandata-fr 0.9 and 0.10 are accepted (`<0.11`), so that the package installs
+  beside them.
+
 ## 0.23.0 (2027-01-01)
 
 - **Breaking**: the geometries of the stops and lines are saved in the CRS of the
