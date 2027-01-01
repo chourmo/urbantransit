@@ -74,7 +74,7 @@ STOPS = {
     "platform_code": {"description": "Quai de l'arrêt (GTFS)"},
     "level_index": {"description": "Niveau de l'arrêt (levels.txt du GTFS)"},
     "level_name": {"description": "Nom du niveau de l'arrêt (levels.txt du GTFS)"},
-    "geometry": {"description": "Position de l'arrêt (WGS 84)"},
+    "geometry": {"description": "Position de l'arrêt"},
     "year": {"description": "Année de la semaine convertie"},
     "week": {"description": "Numéro de la semaine convertie (ISO)"},
 }
@@ -137,7 +137,7 @@ LINES = {
     },
     "geometry": {
         "description": "Tracé de l'arc entre ses deux arrêts, d'après shapes.txt "
-        "ou en ligne droite (WGS 84)"
+        "ou en ligne droite"
     },
     "year": {"description": "Année de la semaine convertie"},
     "week": {"description": "Numéro de la semaine convertie (ISO)"},

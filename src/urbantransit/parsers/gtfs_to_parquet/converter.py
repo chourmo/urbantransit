@@ -3,11 +3,13 @@
 import logging
 from pathlib import Path
 
+import geopandas as gpd
 import listandstruct as ls
 import numpy as np
 import pandas as pd
 import provenancehelpers as ph
 import pyproj
+import shapely
 from geometryhelpers import (
     Points,
     group_boundingbox,
@@ -42,11 +44,12 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
     path : Path or string
         Path to the GTFS archive or extracted directory.
     crs : str
-        Projected coordinate reference system, in metres, used to cut the
-        shapes between stops (for instance EPSG:2154 in France). The tables
-        are saved in EPSG:4326 whatever this CRS. A geographic CRS (as
+        Projected coordinate reference system, in metres (for instance
+        EPSG:2154 in France): the shapes are cut between stops in it, and the
+        geometries of the stops and lines are in it. A geographic CRS (as
         EPSG:4326) is refused: distances in degrees cut the shapes wrongly.
-        A warning is raised if some stops are outside its area of use.
+        A warning is raised if some stops are outside its area of use. The
+        bounding boxes of the agencies and routes stay in degrees (EPSG:4326).
     week : int
         Week identifier associated with the feed.
     year : int
@@ -63,6 +66,9 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         used when merging other feeds into this one. None (default) draws
         different ids at each conversion; the same seed gives the same ids
         for the same feed.
+    precision : float, optional
+        Grid, in the unit of ``crs``, on which the coordinates of the stops and
+        lines are rounded (0.01 for a centimetre). None (default) keeps them.
 
     Attributes
     ----------
@@ -89,7 +95,10 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         raw: bool = False,
         allow_partial_week: bool = False,
         seed=None,
+        precision: float | None = None,
     ):
+        if precision is not None and not precision > 0:
+            raise ValueError(f"precision must be a positive number, not {precision}")
         if pyproj.CRS(crs).is_geographic:
             raise ValueError(
                 f"crs {crs} is geographic: give a projected CRS in metres "
@@ -98,6 +107,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         self.week = week
         self.year = year
         self.crs = crs
+        self.precision = precision
         # random ids (stop_gid, and line_gid built from them) are drawn from
         # this generator: a seed makes them repeatable
         self._rng = np.random.default_rng(seed)
@@ -117,6 +127,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
                 "raw": raw,
                 "allow_partial_week": allow_partial_week,
                 "seed": seed if isinstance(seed, int) else None,
+                "precision": precision,
             },
         )
 
@@ -144,6 +155,7 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         self.lines = self.parse_lines(parser)
 
         if raw:
+            self._project_geometries()
             return
 
         # force existence between dataframes
@@ -174,6 +186,22 @@ class GTFStoParquet(ParquetOutputMixin, MergeMixin):
         ).drop_duplicates()
 
         self.stops = self.stops.loc[self.stops.index.isin(stop_gids)]
+        self._project_geometries()
+
+    def _project_geometries(self) -> None:
+        """Geometries of the stops and lines in ``crs``, rounded to ``precision``."""
+        for name in ("stops", "lines"):
+            data = getattr(self, name)
+            geometry = data.geometry.to_crs(self.crs)
+            if self.precision is not None:
+                geometry = gpd.GeoSeries(
+                    shapely.set_precision(
+                        geometry.array, self.precision, mode="pointwise"
+                    ),
+                    index=geometry.index,
+                    crs=geometry.crs,
+                )
+            setattr(self, name, data.set_geometry(geometry))
 
     # -----------------------------
     # Week to convert

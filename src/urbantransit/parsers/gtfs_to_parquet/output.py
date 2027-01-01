@@ -1,12 +1,16 @@
 """Parquet output of a converted feed."""
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
+import geopandas as gpd
 import listandstruct as ls
 import pandas as pd
 import pyarrow.dataset as ds
 import pyarrow.fs as pafs
+import pyarrow.parquet as pq
+import pyproj
 
 from urbantransit.columns import AGENCIES, LINES, STOPS
 from urbantransit.utils.parquet import add_metadata, to_table, write_parquet
@@ -48,6 +52,23 @@ class ParquetOutputMixin:
         if file_path.exists() and not overwrite:
             raise FileExistsError(f"Parquet file already exists: {file_path}")
         return file_path
+
+    def _check_same_crs(self, files: list[Path], crs, name: str) -> None:
+        """Raise if a file of a partition holds geometries in another CRS."""
+        for file in files:
+            geo = (pq.read_schema(file).metadata or {}).get(b"geo")
+            stored = None
+            if geo is not None:
+                column = json.loads(geo)["columns"]["geometry"]
+                # a missing crs means longitudes and latitudes (GeoParquet)
+                stored = pyproj.CRS(column.get("crs") or "OGC:CRS84")
+            if stored is None or stored != crs:
+                raise ValueError(
+                    f"{name} of week {self.week} of {self.year} holds geometries "
+                    f"in {stored.name if stored else 'an unknown CRS'}, not "
+                    f"{crs.name}: convert in the same CRS, or replace the week "
+                    "with overwrite=True"
+                )
 
     def _agencies_with_routes(self) -> pd.DataFrame:
         routes = self.pack_routes(self.routes)
@@ -101,6 +122,10 @@ class ParquetOutputMixin:
         Data is partitioned by year and week under each table directory.
         By default, rows for agency IDs already in each table's partition are
         skipped. If ``overwrite`` is True, the matching partition is replaced.
+
+        Raises:
+            ValueError: If rows would be added to a partition whose geometries
+                are in another CRS.
         """
 
         path = Path(path)
@@ -123,6 +148,8 @@ class ParquetOutputMixin:
                 existing_agency_ids = set(existing.column("agency_gid").to_pylist())
                 agency_ids = self._agency_ids(data)
                 data = data.loc[~agency_ids.isin(existing_agency_ids)]
+                if len(data) and isinstance(data, gpd.GeoDataFrame):
+                    self._check_same_crs(existing_files, data.crs, name)
 
             # GeoParquet metadata (CRS, bbox), provenance and columns
             data = self._add_partition_columns(data)

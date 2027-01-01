@@ -3,6 +3,20 @@
 Changes of urbantransit, by version. Versions are published on the
 `https://prefix.dev/urbandev` conda channel.
 
+## Unreleased
+
+- **Breaking**: the geometries of the stops and lines are saved in the CRS of the
+  conversion, no longer in EPSG:4326. The bounding boxes of the agencies and
+  routes stay in degrees, so `filter_box` and the matching of agencies are
+  unchanged.
+- **Breaking**: the `--crs` option of the command line is required (it was
+  EPSG:3857 by default, which would now be the CRS of the saved geometries).
+- New `precision` option of `GTFStoParquet` and `parse_gtfs_folder`
+  (`--precision`): coordinates rounded on this grid.
+- `to_dataset` refuses to add agencies to a week saved in another CRS: convert
+  in that CRS, or replace the week with `overwrite=True`. Feeds converted in
+  different CRS can no longer be merged.
+
 ## 0.22.1 (2026-12-31)
 
 - urbandata-fr up to 0.8 and provenancehelpers 0.3 are accepted (`<0.9` and

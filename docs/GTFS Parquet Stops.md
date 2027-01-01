@@ -2,7 +2,7 @@ stop_gid are garanteed to be unique for an agency, original stop_id may therefor
 
 ## Stops
 - location_type = 0
-- simple geometry (point) - WGS84
+- simple geometry (point), in the projected CRS of the conversion
 - integration of levels values:
     - level_index = NA by default
     - level_name = NA by default

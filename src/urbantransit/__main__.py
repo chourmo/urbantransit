@@ -45,7 +45,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parse.add_argument("input", type=_path, help="directory containing GTFS zip files")
     parse.add_argument("output", type=Path, help="destination directory")
     parse.add_argument(
-        "--crs", default="EPSG:3857", help="projected CRS (default: EPSG:3857)"
+        "--crs",
+        required=True,
+        help="projected CRS of the geometries, in metres (as EPSG:2154)",
+    )
+    parse.add_argument(
+        "--precision",
+        type=float,
+        default=None,
+        help="round the coordinates on this grid, in the unit of the CRS (m)",
     )
     parse.add_argument("--year", type=int, required=True, help="data year")
     parse.add_argument("--week", type=int, required=True, help="ISO week number")
@@ -94,6 +102,7 @@ def _parse(args: argparse.Namespace) -> int:
     feed = parse_gtfs_folder(
         args.input,
         crs=args.crs,
+        precision=args.precision,
         year=args.year,
         week=args.week,
         max_workers=args.workers,
